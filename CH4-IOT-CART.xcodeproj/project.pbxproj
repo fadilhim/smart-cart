@@ -6,14 +6,33 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		27B0728D2FF3A58500C20248 /* SharedLogic in Frameworks */ = {isa = PBXBuildFile; productRef = 27B0728C2FF3A58500C20248 /* SharedLogic */; };
+		27B0728F2FF3A58F00C20248 /* SharedLogic in Frameworks */ = {isa = PBXBuildFile; productRef = 27B0728E2FF3A58F00C20248 /* SharedLogic */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "CH4-IOT-CART.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		27B072562FF38D3800C20248 /* cart_device.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = cart_device.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		27B0728A2FF3A56800C20248 /* SharedLogic */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = SharedLogic; path = ../SharedLogic; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		27B072782FF3945B00C20248 /* Exceptions for "CH4-IOT-CART" folder in "CH4-IOT-CART" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 27B071BA2FF380A300C20248 /* CH4-IOT-CART */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		27B071BD2FF380A300C20248 /* CH4-IOT-CART */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				27B072782FF3945B00C20248 /* Exceptions for "CH4-IOT-CART" folder in "CH4-IOT-CART" target */,
+			);
 			path = "CH4-IOT-CART";
 			sourceTree = "<group>";
 		};
@@ -29,6 +48,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27B0728D2FF3A58500C20248 /* SharedLogic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -36,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27B0728F2FF3A58F00C20248 /* SharedLogic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -45,6 +66,7 @@
 		27B071B22FF380A300C20248 = {
 			isa = PBXGroup;
 			children = (
+				27B0728A2FF3A56800C20248 /* SharedLogic */,
 				27B071BD2FF380A300C20248 /* CH4-IOT-CART */,
 				27B072572FF38D3800C20248 /* cart_device */,
 				27B071BC2FF380A300C20248 /* Products */,
@@ -80,6 +102,7 @@
 			);
 			name = "CH4-IOT-CART";
 			packageProductDependencies = (
+				27B0728C2FF3A58500C20248 /* SharedLogic */,
 			);
 			productName = "CH4-IOT-CART";
 			productReference = 27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */;
@@ -102,6 +125,7 @@
 			);
 			name = cart_device;
 			packageProductDependencies = (
+				27B0728E2FF3A58F00C20248 /* SharedLogic */,
 			);
 			productName = cart_device;
 			productReference = 27B072562FF38D3800C20248 /* cart_device.app */;
@@ -311,8 +335,10 @@
 				DEVELOPMENT_TEAM = 7RYX4867C4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "CH4-IOT-CART/Info.plist";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This app need bluetooth access to connect your cart";
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "This app need bluetooth access to connect your cart";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "This app needs to connect to the smart cart to sync grocery data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -345,8 +371,10 @@
 				DEVELOPMENT_TEAM = 7RYX4867C4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "CH4-IOT-CART/Info.plist";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This app need bluetooth access to connect your cart";
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "This app need bluetooth access to connect your cart";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "This app needs to connect to the smart cart to sync grocery data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -470,6 +498,17 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		27B0728C2FF3A58500C20248 /* SharedLogic */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SharedLogic;
+		};
+		27B0728E2FF3A58F00C20248 /* SharedLogic */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SharedLogic;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 27B071B32FF380A300C20248 /* Project object */;
 }

@@ -4,7 +4,7 @@
 <dict>
 	<key>NSBonjourServices</key>
 	<array>
-		<string></string>
+		<string>_smartcart._tcp</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
