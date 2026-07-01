@@ -12,6 +12,8 @@ import SharedLogic
 import SwiftData
 
 class CompanionClient: ObservableObject {
+    @Published var isConnected: Bool = false
+    
     var browser: NWBrowser?
     var connection: NWConnection?
     var modelContext: ModelContext?
@@ -22,24 +24,36 @@ class CompanionClient: ObservableObject {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
         
-        // Browsing service
+        // Browsing for the service
         let browser = NWBrowser(for: .bonjour(type: "_smartcart._tcp", domain: nil), using: params)
         
-        browser.browseResultsChangedHandler = { results, changes in
+        browser.browseResultsChangedHandler = { [weak self] results, changes in
             if let result = results.first {
-                self.connect(to: result.endpoint)
+                self?.connect(to: result.endpoint)
             }
         }
+        self.browser = browser
         browser.start(queue: .main)
     }
 
     func connect(to endpoint: NWEndpoint) {
         connection = NWConnection(to: endpoint, using: .tcp)
         
-        connection?.stateUpdateHandler = { state in
-            if state == .ready {
-                print("Connected! Starting receive loop.")
-                self.receiveLoop()
+        connection?.stateUpdateHandler = { [weak self] state in
+            DispatchQueue.main.async {
+                switch state {
+                case .ready:
+                    self?.isConnected = true
+                    print("Connected to Cart!")
+                    self?.receiveLoop()
+                case .failed(let error):
+                    print("Connection failed: \(error)")
+                    self?.isConnected = false
+                case .cancelled:
+                    self?.isConnected = false
+                default:
+                    break
+                }
             }
         }
         connection?.start(queue: .main)

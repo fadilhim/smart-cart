@@ -6,12 +6,25 @@
 //
 
 import SwiftUI
+import SwiftData
+import SharedLogic
 
 @main
 struct CH4_IOT_CARTApp: App {
+    let container: ModelContainer
+
+    init() {
+        do {
+            container = try ModelContainer(for: GroceryItem.self)
+        } catch {
+            fatalError("Failed to initialize SwiftData container")
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(modelContext: container.mainContext)
+                .modelContainer(container)
         }
     }
 }

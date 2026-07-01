@@ -36,14 +36,18 @@ class CartServer: ObservableObject {
     private func setupConnection(_ connection: NWConnection) {
         let id = UUID()
         connection.stateUpdateHandler = { [weak self] state in
-            DispatchQueue.main.async { // Ensure UI updates on Main thread
+            DispatchQueue.main.async {
                 switch state {
                 case .ready:
                     self?.activeConnections[id] = connection
-                    self?.isConnected = true // Update state
-                case .failed, .cancelled:
+                    self?.isConnected = true
+                case .failed(let error):
+                    print("Connection failed: \(error)")
                     self?.activeConnections.removeValue(forKey: id)
-                    self?.isConnected = !self!.activeConnections.isEmpty // Update state
+                    self?.isConnected = !(self?.activeConnections.isEmpty ?? true)
+                case .cancelled:
+                    self?.activeConnections.removeValue(forKey: id)
+                    self?.isConnected = !(self?.activeConnections.isEmpty ?? true)
                 default:
                     break
                 }

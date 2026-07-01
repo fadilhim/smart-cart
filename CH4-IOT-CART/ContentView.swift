@@ -7,17 +7,32 @@
 
 import SwiftUI
 import SwiftData
+import SharedLogic
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    @StateObject private var companion: CompanionClient
+    
+    public init(modelContext: ModelContext) {
+        _companion = StateObject(wrappedValue: CompanionClient(modelContext: modelContext))
+    }
     
     var body: some View {
         NavigationStack {
-            QRScannerView(modelContext: modelContext)
+            if companion.isConnected {
+                CompanionCartListView()
+                    .navigationTitle("Connected Cart")
+            } else {
+                QRScannerView(modelContext: modelContext)
+            }
         }
     }
 }
 
 #Preview {
-    ContentView()
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try! ModelContainer(for: GroceryItem.self, configurations: config)
+    
+    return ContentView(modelContext: container.mainContext)
+        .modelContainer(container)
 }

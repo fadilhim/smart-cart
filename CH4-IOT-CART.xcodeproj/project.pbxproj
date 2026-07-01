@@ -338,6 +338,7 @@
 				INFOPLIST_FILE = "CH4-IOT-CART/Info.plist";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This app need bluetooth access to connect your cart";
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "This app need bluetooth access to connect your cart";
+				INFOPLIST_KEY_NSCameraUsageDescription = "This app need camera access to scan your groceries";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "This app needs to connect to the smart cart to sync grocery data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -374,6 +375,7 @@
 				INFOPLIST_FILE = "CH4-IOT-CART/Info.plist";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This app need bluetooth access to connect your cart";
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "This app need bluetooth access to connect your cart";
+				INFOPLIST_KEY_NSCameraUsageDescription = "This app need camera access to scan your groceries";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "This app needs to connect to the smart cart to sync grocery data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

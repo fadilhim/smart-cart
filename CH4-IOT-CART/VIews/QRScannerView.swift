@@ -12,7 +12,7 @@ import SharedLogic
 
 struct QRScannerView: View {
     @Environment(\.modelContext) private var modelContext
-    @StateObject private var companion: CompanionClient // Initialize your client here
+    @StateObject private var companion: CompanionClient
     @State private var isScanning = true
 
     init(modelContext: ModelContext) {
