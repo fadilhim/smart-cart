@@ -8,7 +8,6 @@
 import SwiftUI
 import Network
 import Combine
-import SharedLogic
 import SwiftData
 
 class CompanionClient: ObservableObject {
@@ -43,9 +42,10 @@ class CompanionClient: ObservableObject {
             DispatchQueue.main.async {
                 switch state {
                 case .ready:
-                    self?.isConnected = true
-                    print("Connected to Cart!")
-                    self?.receiveLoop()
+//                    self?.isConnected = true
+//                    print("Connected to Cart!")
+//                    self?.receiveLoop()
+                    print("Connection path ready, waiting for handshake...")
                 case .failed(let error):
                     print("Connection failed: \(error)")
                     self?.isConnected = false
@@ -61,18 +61,24 @@ class CompanionClient: ObservableObject {
 
     func receiveLoop() {
         connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-            
             guard let self = self else { return }
             
-            if let data = data, let item = try? JSONDecoder().decode(GroceryItem.self, from: data) {
+            if let data = data, !data.isEmpty {
                 DispatchQueue.main.async {
-                    self.modelContext?.insert(item)
-                    try? self.modelContext?.save()
+                    self.isConnected = true
+                }
+                
+                if let item = try? JSONDecoder().decode(GroceryItem.self, from: data) {
+                    DispatchQueue.main.async {
+                        self.modelContext?.insert(item)
+                        try? self.modelContext?.save()
+                    }
                 }
             }
             
             if isComplete {
                 self.connection?.cancel()
+                DispatchQueue.main.async { self.isConnected = false }
             } else if error == nil {
                 self.receiveLoop()
             }

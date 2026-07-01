@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SharedLogic
 import SwiftData
 
 struct CompanionCartListView: View {

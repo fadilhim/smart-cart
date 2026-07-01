@@ -7,7 +7,6 @@
 
 import SwiftUI
 import SwiftData
-import SharedLogic
 
 @main
 struct cart_deviceApp: App {

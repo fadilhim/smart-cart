@@ -7,7 +7,6 @@
 
 import SwiftUI
 import SwiftData
-import SharedLogic
 
 @main
 struct CH4_IOT_CARTApp: App {

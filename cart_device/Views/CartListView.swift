@@ -7,7 +7,6 @@
 
 import SwiftUI
 import SwiftData
-import SharedLogic
 
 struct CartListView: View {
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var items: [GroceryItem]

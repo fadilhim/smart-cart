@@ -9,7 +9,6 @@ import SwiftUI
 import Network
 import Foundation
 import Combine
-import SharedLogic
 
 class CartServer: ObservableObject {
     @Published var isConnected: Bool = false
@@ -40,6 +39,8 @@ class CartServer: ObservableObject {
                 switch state {
                 case .ready:
                     self?.activeConnections[id] = connection
+                    let helloData = "READY".data(using: .utf8)!
+                    connection.send(content: helloData, completion: .contentProcessed({ _ in }))
                     self?.isConnected = true
                 case .failed(let error):
                     print("Connection failed: \(error)")

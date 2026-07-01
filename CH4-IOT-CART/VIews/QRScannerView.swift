@@ -8,7 +8,6 @@
 import SwiftUI
 import VisionKit
 import SwiftData
-import SharedLogic
 
 struct QRScannerView: View {
     @Environment(\.modelContext) private var modelContext

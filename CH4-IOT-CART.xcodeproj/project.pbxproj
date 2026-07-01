@@ -7,14 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		27B0728D2FF3A58500C20248 /* SharedLogic in Frameworks */ = {isa = PBXBuildFile; productRef = 27B0728C2FF3A58500C20248 /* SharedLogic */; };
-		27B0728F2FF3A58F00C20248 /* SharedLogic in Frameworks */ = {isa = PBXBuildFile; productRef = 27B0728E2FF3A58F00C20248 /* SharedLogic */; };
+		27B072A52FF4F84400C20248 /* GroceryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A42FF4F84400C20248 /* GroceryItem.swift */; };
+		27B072A62FF4F84400C20248 /* CartMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A32FF4F84400C20248 /* CartMessage.swift */; };
+		27B072A72FF4FADA00C20248 /* GroceryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A42FF4F84400C20248 /* GroceryItem.swift */; };
+		27B072A82FF4FAF400C20248 /* CartMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A32FF4F84400C20248 /* CartMessage.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "CH4-IOT-CART.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		27B072562FF38D3800C20248 /* cart_device.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = cart_device.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		27B0728A2FF3A56800C20248 /* SharedLogic */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = SharedLogic; path = ../SharedLogic; sourceTree = SOURCE_ROOT; };
+		27B072A32FF4F84400C20248 /* CartMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CartMessage.swift; sourceTree = "<group>"; };
+		27B072A42FF4F84400C20248 /* GroceryItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroceryItem.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -48,7 +51,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				27B0728D2FF3A58500C20248 /* SharedLogic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -56,7 +58,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				27B0728F2FF3A58F00C20248 /* SharedLogic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -66,7 +67,7 @@
 		27B071B22FF380A300C20248 = {
 			isa = PBXGroup;
 			children = (
-				27B0728A2FF3A56800C20248 /* SharedLogic */,
+				27B0729F2FF4F82200C20248 /* SharedLogic */,
 				27B071BD2FF380A300C20248 /* CH4-IOT-CART */,
 				27B072572FF38D3800C20248 /* cart_device */,
 				27B071BC2FF380A300C20248 /* Products */,
@@ -80,6 +81,15 @@
 				27B072562FF38D3800C20248 /* cart_device.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		27B0729F2FF4F82200C20248 /* SharedLogic */ = {
+			isa = PBXGroup;
+			children = (
+				27B072A32FF4F84400C20248 /* CartMessage.swift */,
+				27B072A42FF4F84400C20248 /* GroceryItem.swift */,
+			);
+			path = SharedLogic;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,7 +112,6 @@
 			);
 			name = "CH4-IOT-CART";
 			packageProductDependencies = (
-				27B0728C2FF3A58500C20248 /* SharedLogic */,
 			);
 			productName = "CH4-IOT-CART";
 			productReference = 27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */;
@@ -125,7 +134,6 @@
 			);
 			name = cart_device;
 			packageProductDependencies = (
-				27B0728E2FF3A58F00C20248 /* SharedLogic */,
 			);
 			productName = cart_device;
 			productReference = 27B072562FF38D3800C20248 /* cart_device.app */;
@@ -191,6 +199,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27B072A52FF4F84400C20248 /* GroceryItem.swift in Sources */,
+				27B072A62FF4F84400C20248 /* CartMessage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -198,6 +208,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27B072A72FF4FADA00C20248 /* GroceryItem.swift in Sources */,
+				27B072A82FF4FAF400C20248 /* CartMessage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -500,17 +512,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		27B0728C2FF3A58500C20248 /* SharedLogic */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = SharedLogic;
-		};
-		27B0728E2FF3A58F00C20248 /* SharedLogic */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = SharedLogic;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 27B071B32FF380A300C20248 /* Project object */;
 }
