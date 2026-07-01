@@ -46,15 +46,12 @@ class CompanionClient: ObservableObject {
     }
 
     func receiveLoop() {
-        // 1. Add [weak self] to the closure
         connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             
-            // 2. Safely unwrap self
             guard let self = self else { return }
             
             if let data = data, let item = try? JSONDecoder().decode(GroceryItem.self, from: data) {
                 DispatchQueue.main.async {
-                    // Now you can use self.modelContext
                     self.modelContext?.insert(item)
                     try? self.modelContext?.save()
                 }

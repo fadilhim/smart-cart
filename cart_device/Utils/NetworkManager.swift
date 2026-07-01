@@ -12,6 +12,7 @@ import Combine
 import SharedLogic
 
 class CartServer: ObservableObject {
+    @Published var isConnected: Bool = false
     var listener: NWListener?
     
     private var activeConnections: [UUID: NWConnection] = [:]
@@ -35,15 +36,17 @@ class CartServer: ObservableObject {
     private func setupConnection(_ connection: NWConnection) {
         let id = UUID()
         connection.stateUpdateHandler = { [weak self] state in
-            switch state {
-            case .ready:
-                self?.activeConnections[id] = connection
-                print("Companion connected: \(id)")
-            case .failed, .cancelled:
-                self?.activeConnections.removeValue(forKey: id)
-                print("Companion disconnected: \(id)")
-            default:
-                break
+            DispatchQueue.main.async { // Ensure UI updates on Main thread
+                switch state {
+                case .ready:
+                    self?.activeConnections[id] = connection
+                    self?.isConnected = true // Update state
+                case .failed, .cancelled:
+                    self?.activeConnections.removeValue(forKey: id)
+                    self?.isConnected = !self!.activeConnections.isEmpty // Update state
+                default:
+                    break
+                }
             }
         }
         connection.start(queue: .main)

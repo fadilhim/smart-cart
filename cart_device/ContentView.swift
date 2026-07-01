@@ -10,12 +10,22 @@ import SwiftData
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    
+    @StateObject private var connectionManager = CartServer()
+    
+    @AppStorage("cart_device_id") var cartID: String = UUID().uuidString
 
     var body: some View {
-        NavigationStack {
-            Text("Smart Cart Ready")
-            .onAppear {
-                DataService.seedDatabase(context: modelContext)
+        VStack {
+            if connectionManager.isConnected {
+                
+            } else {
+                VStack {
+                    Text("Scan this with your iPhone to pair")
+                        .font(.headline)
+                    
+                    QRCodeView(dataString: cartID)
+                }
             }
         }
     }
