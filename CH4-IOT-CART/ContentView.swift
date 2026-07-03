@@ -12,7 +12,7 @@ struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var companion: CompanionClient
     
-    public init(modelContext: ModelContext) {
+    init(modelContext: ModelContext) {
         _companion = StateObject(wrappedValue: CompanionClient(modelContext: modelContext))
     }
     
@@ -22,7 +22,7 @@ struct ContentView: View {
                 CompanionCartListView()
                     .navigationTitle("Connected Cart")
             } else {
-                QRScannerView(modelContext: modelContext)
+                QRScannerView(companion: companion)
             }
         }
     }

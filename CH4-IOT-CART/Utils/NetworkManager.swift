@@ -19,19 +19,30 @@ class CompanionClient: ObservableObject {
 
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
-        
+    }
+    
+    func startBrowsing(for cartID: String) {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
         
-        // Browsing for the service
         let browser = NWBrowser(for: .bonjour(type: "_smartcart._tcp", domain: nil), using: params)
         
-        browser.browseResultsChangedHandler = { [weak self] results, changes in
-            if let result = results.first {
-                self?.connect(to: result.endpoint)
+        browser.browseResultsChangedHandler = { [weak self] (results: Set<NWBrowser.Result>, changes: Set<NWBrowser.Result.Change>) in
+            
+            for result in results {
+                if case .service(let name, _, _, _) = result.endpoint {
+                    if name == "Cart-\(cartID)" {
+                        self?.connect(to: result.endpoint)
+                        
+                        self?.browser?.cancel()
+                        break
+                    }
+                }
             }
         }
+        
         self.browser = browser
+        
         browser.start(queue: .main)
     }
 
@@ -42,10 +53,9 @@ class CompanionClient: ObservableObject {
             DispatchQueue.main.async {
                 switch state {
                 case .ready:
-//                    self?.isConnected = true
-//                    print("Connected to Cart!")
-//                    self?.receiveLoop()
-                    print("Connection path ready, waiting for handshake...")
+                    self?.isConnected = true
+                    print("Connected to Cart!")
+                    self?.receiveLoop()
                 case .failed(let error):
                     print("Connection failed: \(error)")
                     self?.isConnected = false

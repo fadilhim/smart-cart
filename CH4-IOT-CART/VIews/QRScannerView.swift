@@ -11,17 +11,17 @@ import SwiftData
 
 struct QRScannerView: View {
     @Environment(\.modelContext) private var modelContext
-    @StateObject private var companion: CompanionClient
+    @ObservedObject var companion: CompanionClient
     @State private var isScanning = true
-
-    init(modelContext: ModelContext) {
-        _companion = StateObject(wrappedValue: CompanionClient(modelContext: modelContext))
-    }
 
     var body: some View {
         ZStack {
             DataScannerView(recognizedItems: $isScanning) { code in
                 print("Scanned QR: \(code)")
+                
+                companion.startBrowsing(for: code)
+                
+                isScanning = false
             }
             
             VStack {

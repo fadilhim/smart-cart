@@ -15,12 +15,22 @@ class CartServer: ObservableObject {
     var listener: NWListener?
     
     private var activeConnections: [UUID: NWConnection] = [:]
+    
+    let cartID: String
 
     init() {
+        if let savedID = UserDefaults.standard.string(forKey: "cart_device_id") {
+            self.cartID = savedID
+        } else {
+            let newID = UUID().uuidString
+            UserDefaults.standard.set(newID, forKey: "cart_device_id")
+            self.cartID = newID
+        }
+        
         let params = NWParameters.tcp
         params.includePeerToPeer = true
         
-        let service = NWListener.Service(type: "_smartcart._tcp")
+        let service = NWListener.Service(name: "Cart-\(cartID)", type: "_smartcart._tcp")
         listener = try? NWListener(using: params)
         listener?.service = service
         
@@ -29,7 +39,7 @@ class CartServer: ObservableObject {
         }
         
         listener?.start(queue: .main)
-        print("Cart Server started and advertising service...")
+        print("Cart Server started and advertising service: Cart-\(cartID)")
     }
     
     private func setupConnection(_ connection: NWConnection) {

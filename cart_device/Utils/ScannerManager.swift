@@ -6,32 +6,118 @@
 //
 
 import SwiftUI
-import VisionKit
+import AVFoundation
+import Vision
 
 struct ScannerView: UIViewControllerRepresentable {
     @Binding var scannedCode: String
 
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let controller = DataScannerViewController(
-            recognizedDataTypes: [.barcode()],
-            isHighFrameRateTrackingEnabled: true
-        )
-        controller.delegate = context.coordinator
-        return controller
+    func makeUIViewController(context: Context) -> UIViewController {
+        let viewController = UIViewController()
+        viewController.view.backgroundColor = .black
+        DispatchQueue.main.async {
+            context.coordinator.setupCamera(in: viewController.view)
+        }
+        return viewController
     }
 
-    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        // Do nothing - prevents multiple camera starts
+    }
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
 
-    class Coordinator: NSObject, DataScannerViewControllerDelegate {
+    class Coordinator: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         var parent: ScannerView
-        init(_ parent: ScannerView) { self.parent = parent }
-
-        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
-            if case .barcode(let barcode) = item {
-                parent.scannedCode = barcode.payloadStringValue ?? ""
+        var session: AVCaptureSession?
+        var isCameraSetup = false
+        
+        init(_ parent: ScannerView) {
+            self.parent = parent
+        }
+        
+        func setupCamera(in view: UIView) {
+            guard !isCameraSetup else { return }
+            isCameraSetup = true
+            
+            let status = AVCaptureDevice.authorizationStatus(for: .video)
+            
+            if status == .denied || status == .restricted {
+                print("Camera permission denied!")
+                return
             }
+
+            if status == .notDetermined {
+                AVCaptureDevice.requestAccess(for: .video) { granted in
+                    if granted {
+                        DispatchQueue.main.async {
+                            self.setupCamera(in: view)
+                        }
+                    }
+                }
+                return
+            }
+
+            let session = AVCaptureSession()
+            session.sessionPreset = .high
+
+            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
+                print("No front camera available")
+                return
+            }
+
+            guard let input = try? AVCaptureDeviceInput(device: camera) else {
+                print("Cannot create camera input")
+                return
+            }
+
+            if session.canAddInput(input) {
+                session.addInput(input)
+            }
+
+            let output = AVCaptureVideoDataOutput()
+            output.setSampleBufferDelegate(self, queue: DispatchQueue(label: "videoQueue"))
+            output.alwaysDiscardsLateVideoFrames = true
+
+            if session.canAddOutput(output) {
+                session.addOutput(output)
+            }
+
+            let previewLayer = AVCaptureVideoPreviewLayer(session: session)
+            previewLayer.frame = view.bounds
+            previewLayer.videoGravity = .resizeAspectFill
+            view.layer.addSublayer(previewLayer)
+
+            self.session = session
+
+            DispatchQueue.global(qos: .userInitiated).async {
+                session.startRunning()
+                print("Front camera session started successfully!")
+            }
+        }
+
+        func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            
+            let request = VNDetectBarcodesRequest { [weak self] request, error in
+                guard let results = request.results as? [VNBarcodeObservation] else { return }
+                
+                for barcode in results {
+                    if let code = barcode.payloadStringValue, !code.isEmpty {
+                        print("FRONT SCANNER Auto-detected barcode: \(code)")
+                        
+                        DispatchQueue.main.async {
+                            self?.parent.scannedCode = code
+                        }
+                        break
+                    }
+                }
+            }
+            
+            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
+            try? handler.perform([request])
         }
     }
 }
