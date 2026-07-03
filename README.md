@@ -28,7 +28,7 @@ Our first candidates were:
 
 ---
 
-## The Exploration Log
+## The Exploration Log 🔭
 
 Our exploration focused on finding how we could connect devices in an IoT-style system.
 
@@ -57,7 +57,7 @@ Our exploration focused on finding how we could connect devices in an IoT-style 
 
 ---
 
-## What We Tried and Dropped
+## What We Tried and Dropped ⚡
 
 ### Dropped: CoreBluetooth
 
@@ -75,7 +75,7 @@ We kept the Network framework because it allowed the devices to communicate thro
 
 ---
 
-## Real Limitations Hit
+## Real Limitations Hit 🌱
 
 - **Hardware limitation** — We did not have RFID or dedicated IoT hardware, so product detection had to be designed around Apple devices that were already available.
 - **NFC limitation** — NFC was not implemented because Apple Wallet-style NFC use cases require special Apple approval/entitlements, and we assumed that would be outside our current student prototype scope.
@@ -84,7 +84,7 @@ We kept the Network framework because it allowed the devices to communicate thro
 
 ---
 
-## The Revised Decision
+## The Revised Decision ❤️
 
 Our original assumption was that iPhone-based IoT would mostly depend on Apple-only IoT products. After research and testing, we revised our decision.
 
