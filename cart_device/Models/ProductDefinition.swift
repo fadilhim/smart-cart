@@ -30,9 +30,9 @@ class DataService {
         
         if (try? context.fetchCount(descriptor)) == 0 {
             let products = [
-                ProductDefinition(barcode: "11234", name: "Green Apple", aiLabel: "Apple", price: 20000),
-                ProductDefinition(barcode: "56789", name: "Ultra Milk", aiLabel: "Milk", price: 15000),
-                ProductDefinition(barcode: "99887", name: "Sari Roti", aiLabel: "Bread", price: 12000),
+                ProductDefinition(barcode: "11234", name: "Bread", aiLabel: "bread", price: 20000),
+                ProductDefinition(barcode: "56789", name: "Milk", aiLabel: "milk", price: 15000),
+                ProductDefinition(barcode: "99887", name: "Tomato", aiLabel: "tomato", price: 12000),
                 ProductDefinition(barcode: "8997030380016", name: "Apple", aiLabel: "apple", price: 8000),
             ]
             

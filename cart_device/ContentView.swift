@@ -70,6 +70,9 @@ struct ContentView: View {
                 
                 //cart list
                 CartListView().frame(maxHeight: 150)
+            
+                //apriori recommendation
+                RecommendationsSection(recommendations: cartManager.recommendations)
                 
                 //debug
                 VStack(alignment: .leading, spacing: 5) {
