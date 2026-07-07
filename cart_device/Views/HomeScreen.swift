@@ -2,58 +2,126 @@
 //  HomeScreen.swift
 //  CH4-IOT-CART
 //
-//  Created by kiki on 06/07/26.
+//  Created by kiki on 07/07/26.
 //
 
 import SwiftUI
+import SwiftData
 
 struct HomeScreen: View {
-    @EnvironmentObject private var connectionManager: CartServer
-    
     var body: some View {
-        ZStack {
-            Color(red: 0.1, green: 0.35, blue: 0.15)
-                .ignoresSafeArea()
-            
-            VStack(spacing: 30) {
-                Spacer()
-                
-                //title
-                if connectionManager.isGuestMode {
-                    Text("Guest Mode")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                } else {
-                    Text("Connected!")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
+        NavigationStack {
+            GeometryReader { geometry in
+                HStack (spacing: 0) {
+                    // LEFT SIDE
+                    
+                    VStack {
+                        Text("easycart")
+                                .font(.system(size: 25, weight: .bold))
+                                .foregroundColor(.accent)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 40)
+                                .padding(.top, 10)
+                                .padding(.bottom, 20)
+                        
+                        Spacer()
+                       
+                        Text("Scan Items")
+                            .font(.system(size: 32, weight: .bold))
+                            .padding(10)
+                        
+                        Text("Hold the barcode inside the frame to scan items")
+                            .font(.system(size: 17))
+                            .padding(.bottom, 40)
+                        
+                        //PLACEHOLDER RECTANGLE FOR CAMERA
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(Color.background)
+                            .frame(maxWidth: 368, maxHeight: 368)
+                            .padding(.bottom, 40)
+                       
+                        Text("Move the barcode closer!")
+                            .font(.system(size: 17))
+                            .padding(.bottom, 20)
+                            
+                        
+                        Spacer()
+                        
+                        //use toolbar instead
+                        HStack (spacing: 16){
+                                Button(action: {print("Map tapped")})
+                                    {
+                                        Image(systemName: "map.fill")
+                                            .font(.system(size: 20, weight: .semibold))//is it semibold
+                                            .foregroundColor(.text)
+                                            .frame(width: 48, height: 48)
+                                            .background(.ultraThinMaterial)
+                                            .clipShape(Circle())
+                                    }
+                            Button(action: {
+                                    print("List tapped")
+                                }) {
+                                    Image(systemName: "checklist")
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundColor(.text)
+                                        .frame(width: 48, height: 48)
+                                        .background(.ultraThinMaterial)
+                                        .clipShape(Circle())
+                                }
+                            
+                            }
+                        .padding(.bottom, 10)
+                        
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 40)
+                   
+                    }
+                    .foregroundStyle(.white)
+                    .background(.primaryGreen)
+                    .frame(width: geometry.size.width * 0.4)
+                  
+                    //RIGHT SIDE
+                    ZStack{
+                        Rectangle()
+                            .fill(Color.tertiaryGrey)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .ignoresSafeArea()
+                        VStack{
+                            Text("My Cart")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(Color.primaryGreen)
+                            
+                            Text("View your scanned items")
+                                .font(.system(size: 20))
+                                .foregroundStyle(Color.text)
+                            
+                            Spacer()
+                            
+                            Image(
+                               systemName: "cart"
+                            )
+                            .font(.system(size: 100))
+                            .foregroundStyle(Color.secondaryText)
+                            
+                            Text("Scan your first item to get started")
+                                .font(.largeTitle)
+                                .foregroundStyle(Color.secondaryText)
+                            
+                                                       
+                            VStack{
+                                Rectangle()
+                                    .fill(Color.accent)
+                                    .frame(maxWidth: .infinity, maxHeight: 128)
+                                    .ignoresSafeArea()
+                            }
+                        }
+                    }
                 }
-                
-                Text("Cart ID: \(connectionManager.cartID)")
-                    .font(.system(size: 16))
-                    .foregroundColor(.white.opacity(0.8))
-                
-                //status
-                if connectionManager.isGuestMode {
-                    Text("Status: Guest Mode (No phone connected)")
-                        .foregroundColor(.orange)
-                } else {
-                    Text("Status: Connected to Phone ✓")
-                        .foregroundColor(.green)
-                }
-                
-                Spacer()
-                
-                Button(action: {
-                    connectionManager.disconnect()
-                }) {
-                    Text("Disconnect / Logout")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 280, height: 50)
-                        .background(Capsule().fill(Color.red.opacity(0.8)))
-                }
-                .padding(.bottom, 40)
+//                .background {
+//                    Image(.pattern)
+//                        .resizable()
+//                        .edgesIgnoringSafeArea(.all)
+//                }
             }
         }
     }
@@ -61,5 +129,4 @@ struct HomeScreen: View {
 
 #Preview {
     HomeScreen()
-        .environmentObject(CartServer())
 }
