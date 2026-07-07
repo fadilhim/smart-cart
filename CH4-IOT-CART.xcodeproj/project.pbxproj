@@ -7,17 +7,23 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2735E36B2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */; };
+		2735E36C2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */; };
 		27B072A52FF4F84400C20248 /* GroceryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A42FF4F84400C20248 /* GroceryItem.swift */; };
 		27B072A62FF4F84400C20248 /* CartMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A32FF4F84400C20248 /* CartMessage.swift */; };
 		27B072A72FF4FADA00C20248 /* GroceryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A42FF4F84400C20248 /* GroceryItem.swift */; };
 		27B072A82FF4FAF400C20248 /* CartMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A32FF4F84400C20248 /* CartMessage.swift */; };
+		27DBB0DB2FFBD85F009A3ACA /* KikiAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 27DBB0DA2FFBD85F009A3ACA /* KikiAssets.xcassets */; };
+		27DBB0DC2FFBD85F009A3ACA /* KikiAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 27DBB0DA2FFBD85F009A3ACA /* KikiAssets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "CH4-IOT-CART.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		27B072562FF38D3800C20248 /* cart_device.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = cart_device.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		27B072A32FF4F84400C20248 /* CartMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CartMessage.swift; sourceTree = "<group>"; };
 		27B072A42FF4F84400C20248 /* GroceryItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroceryItem.swift; sourceTree = "<group>"; };
+		27DBB0DA2FFBD85F009A3ACA /* KikiAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = KikiAssets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -88,6 +94,8 @@
 			children = (
 				27B072A32FF4F84400C20248 /* CartMessage.swift */,
 				27B072A42FF4F84400C20248 /* GroceryItem.swift */,
+				27DBB0DA2FFBD85F009A3ACA /* KikiAssets.xcassets */,
+				2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */,
 			);
 			path = SharedLogic;
 			sourceTree = "<group>";
@@ -163,6 +171,7 @@
 			knownRegions = (
 				en,
 				Base,
+				id,
 			);
 			mainGroup = 27B071B22FF380A300C20248;
 			minimizedProjectReferenceProxies = 1;
@@ -182,6 +191,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27DBB0DB2FFBD85F009A3ACA /* KikiAssets.xcassets in Resources */,
+				2735E36C2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -189,6 +200,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				27DBB0DC2FFBD85F009A3ACA /* KikiAssets.xcassets in Resources */,
+				2735E36B2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -276,6 +289,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -333,6 +347,7 @@
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;

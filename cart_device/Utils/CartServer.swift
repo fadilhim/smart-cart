@@ -12,6 +12,7 @@ import Combine
 
 class CartServer: ObservableObject {
     @Published var isConnected: Bool = false
+    @Published var isGuestMode: Bool = false
     var listener: NWListener?
     
     private var activeConnections: [UUID: NWConnection] = [:]
@@ -27,6 +28,10 @@ class CartServer: ObservableObject {
             self.cartID = newID
         }
         
+        startListener()
+    }
+    
+    func startListener() {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
         
@@ -52,6 +57,7 @@ class CartServer: ObservableObject {
                     let helloData = "READY".data(using: .utf8)!
                     connection.send(content: helloData, completion: .contentProcessed({ _ in }))
                     self?.isConnected = true
+                    self?.isGuestMode = false
                 case .failed(let error):
                     print("Connection failed: \(error)")
                     self?.activeConnections.removeValue(forKey: id)
@@ -65,6 +71,29 @@ class CartServer: ObservableObject {
             }
         }
         connection.start(queue: .main)
+    }
+    
+    private func updateConnectionState() {
+        isConnected = !activeConnections.isEmpty
+    }
+    
+    func enterGuestMode() {
+        isGuestMode = true
+        isConnected = true
+        stopListener()
+    }
+    
+    func disconnect() {
+        activeConnections.values.forEach { $0.cancel() }
+        activeConnections.removeAll()
+        isConnected = false
+        isGuestMode = false
+        startListener()
+    }
+    
+    private func stopListener() {
+        listener?.cancel()
+        listener = nil
     }
     
     func broadcast(item: GroceryItem, action: CartAction) {

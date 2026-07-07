@@ -9,29 +9,20 @@ import SwiftUI
 import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @StateObject private var companion: CompanionClient
-    
-    init(modelContext: ModelContext) {
-        _companion = StateObject(wrappedValue: CompanionClient(modelContext: modelContext))
-    }
+    @EnvironmentObject var authModel: AuthModel
     
     var body: some View {
-        NavigationStack {
-            if companion.isConnected {
-                CompanionCartListView()
-                    .navigationTitle("Connected Cart")
+        Group {
+            if authModel.isLoggedIn {
+                HomeScreen()
             } else {
-                QRScannerView(companion: companion)
+                LoginScreen()
             }
         }
+        .animation(.easeInOut(duration: 0.3), value: authModel.isLoggedIn)
     }
 }
 
 #Preview {
-    let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: GroceryItem.self, configurations: config)
-    
-    return ContentView(modelContext: container.mainContext)
-        .modelContainer(container)
+    ContentView().environmentObject(AuthModel())
 }
