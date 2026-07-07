@@ -22,7 +22,7 @@ struct ContentViewTemp: View {
                 CompanionCartListView()
                     .navigationTitle("Connected Cart")
             } else {
-                QRScannerView(companion: companion)
+                QRScannerViewTemp(companion: companion)
             }
         }
     }

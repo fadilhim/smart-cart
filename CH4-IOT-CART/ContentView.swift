@@ -11,14 +11,22 @@ import SwiftData
 
 
 struct ContentView: View {
+    @Environment(\.modelContext) private var modelContext
     @EnvironmentObject var authModel: AuthModel
+    
+    @StateObject private var companion: CompanionClient
+    
     @State private var selectedTab = 0
+    
+    init(modelContext: ModelContext) {
+        _companion = StateObject(wrappedValue: CompanionClient(modelContext: modelContext))
+    }
     
     var body: some View {
         Group {
             if authModel.isLoggedIn {
                 TabView(selection: $selectedTab) {
-                    HomeScreen()
+                    HomeScreen(companion: companion)
                     .tabItem {
                         Image(systemName: "cart.fill")
                         Text("Shop")
@@ -42,5 +50,14 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView().environmentObject(AuthModel())
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try! ModelContainer(for: GroceryItem.self, configurations: config)
+
+    return ContentView(modelContext: container.mainContext)
+        .environmentObject(AuthModel())
+        .modelContainer(container)
 }
+
+//#Preview {
+//    ContentView().environmentObject(AuthModel())
+//}
