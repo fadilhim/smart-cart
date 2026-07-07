@@ -18,13 +18,13 @@ struct HomeScreen: View {
             VStack(spacing: 30) {
                 Spacer()
                 
-                // Show different title based on mode
+                //title
                 if connectionManager.isGuestMode {
-                    Text("Guest Mode 🛒")
+                    Text("Guest Mode")
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .foregroundColor(.white)
                 } else {
-                    Text("Connected! 🛒")
+                    Text("Connected!")
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .foregroundColor(.white)
                 }
@@ -33,7 +33,7 @@ struct HomeScreen: View {
                     .font(.system(size: 16))
                     .foregroundColor(.white.opacity(0.8))
                 
-                // Show connection status
+                //status
                 if connectionManager.isGuestMode {
                     Text("Status: Guest Mode (No phone connected)")
                         .foregroundColor(.orange)
@@ -45,7 +45,7 @@ struct HomeScreen: View {
                 Spacer()
                 
                 Button(action: {
-                    connectionManager.disconnect()  // 👈 Use disconnect method
+                    connectionManager.disconnect()
                 }) {
                     Text("Disconnect / Logout")
                         .font(.system(size: 18, weight: .semibold))
