@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03CE85912FFB9F910065C42A /* Asset.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03CE85902FFB9F910065C42A /* Asset.xcassets */; };
+		03CE85922FFB9F910065C42A /* Asset.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03CE85902FFB9F910065C42A /* Asset.xcassets */; };
 		27B072A52FF4F84400C20248 /* GroceryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A42FF4F84400C20248 /* GroceryItem.swift */; };
 		27B072A62FF4F84400C20248 /* CartMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A32FF4F84400C20248 /* CartMessage.swift */; };
 		27B072A72FF4FADA00C20248 /* GroceryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B072A42FF4F84400C20248 /* GroceryItem.swift */; };
@@ -14,6 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		03CE85902FFB9F910065C42A /* Asset.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Asset.xcassets; sourceTree = "<group>"; };
 		27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "CH4-IOT-CART.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		27B072562FF38D3800C20248 /* cart_device.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = cart_device.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		27B072A32FF4F84400C20248 /* CartMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CartMessage.swift; sourceTree = "<group>"; };
@@ -88,6 +91,7 @@
 			children = (
 				27B072A32FF4F84400C20248 /* CartMessage.swift */,
 				27B072A42FF4F84400C20248 /* GroceryItem.swift */,
+				03CE85902FFB9F910065C42A /* Asset.xcassets */,
 			);
 			path = SharedLogic;
 			sourceTree = "<group>";
@@ -182,6 +186,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03CE85912FFB9F910065C42A /* Asset.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -189,6 +194,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03CE85922FFB9F910065C42A /* Asset.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
