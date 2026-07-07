@@ -8,52 +8,90 @@
 import SwiftUI
 
 struct HomeScreen: View {
-    @EnvironmentObject var authModel: AuthModel
     
     var body: some View {
         ZStack {
             Color(red: 0.95, green: 0.97, blue: 0.95).ignoresSafeArea()
             
-            VStack(spacing: 30) {
-                Spacer()
-                
-                // Logo
-                HStack(spacing: 0) {
-                    Text("easy")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
-                    Text("cart")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .foregroundColor(Color(red: 0.95, green: 0.55, blue: 0.15))
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 0) {
+                        Text("easy")
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
+                        Text("cart")
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .foregroundColor(Color(red: 0.95, green: 0.55, blue: 0.15))
+                    }
+                    
+                    Text("Good afternoon, Fadil")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundColor(.black)
+                        .padding(.top, 4)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
                 
-                Text("Welcome to EasyCart!")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundColor(.black)
-                
-                Text("You are successfully logged in.")
-                    .font(.system(size: 16))
-                    .foregroundColor(.gray)
-                
-                Spacer()
-                
-                // Logout
-                Button(action: {
-                    authModel.logout()
-                }) {
-                    Text("Log Out")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .background(
-                            RoundedRectangle(cornerRadius: 28)
-                                .fill(Color.red.opacity(0.8))
-                        )
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "cart.fill")
+                                    .font(.system(size: 18, weight: .semibold))
+                                Text("Start pairing with your cart")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            
+                            // Scan Button
+                            Button(action: {
+                                // Scan action
+                            }) {
+                                ZStack {
+                                    Image("WavePattern")
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                        .frame(height: 80)
+                                        .clipped()
+                                        .opacity(0.15)
+                                    
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "qrcode.viewfinder")
+                                            .font(.system(size: 40, weight: .medium))
+                                            .foregroundColor(.white)
+                                        
+                                        Text("Scan Cart to Start")
+                                            .font(.system(size: 20, weight: .semibold))
+                                            .foregroundColor(.white)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 80)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .fill(
+                                            LinearGradient(
+                                                gradient: Gradient(colors: [
+                                                    Color(red: 0.15, green: 0.45, blue: 0.25),
+                                                    Color(red: 0.1, green: 0.35, blue: 0.2)
+                                                ]),
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            )
+                                        )
+                                )
+                                .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 30)
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, 30)
-                .padding(.bottom, 40)
             }
         }
     }
+}
+
+#Preview {
+    HomeScreen()
 }

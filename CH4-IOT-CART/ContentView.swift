@@ -10,11 +10,27 @@ import SwiftData
 
 struct ContentView: View {
     @EnvironmentObject var authModel: AuthModel
+    @State private var selectedTab = 0
     
     var body: some View {
         Group {
             if authModel.isLoggedIn {
-                HomeScreen()
+                TabView(selection: $selectedTab) {
+                    HomeScreen()
+                    .tabItem {
+                        Image(systemName: "cart.fill")
+                        Text("Shop")
+                    }
+                    .tag(0)
+                    
+                    ProfileScreen()
+                    .tabItem {
+                        Image(systemName: "person.fill")
+                        Text("Profile")
+                    }
+                    .tag(1)
+                }
+                .tint(Color(red: 0.15, green: 0.45, blue: 0.25))
             } else {
                 LoginScreen()
             }
