@@ -22,14 +22,11 @@ struct CH4_IOT_CARTApp: App {
     }
 
     var body: some Scene {
-//        WindowGroup {
-//            ContentViewTemp(modelContext: container.mainContext)
-//                .modelContainer(container)
-//        }
         WindowGroup {
             ContentView(modelContext: container.mainContext)
                 .environmentObject(authModel)
                 .modelContainer(container)
+                .preferredColorScheme(.light)
         }
     }
 }

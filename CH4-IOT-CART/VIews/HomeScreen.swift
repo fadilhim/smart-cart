@@ -29,8 +29,9 @@ struct HomeScreen: View {
                                 .foregroundColor(Color(red: 0.95, green: 0.55, blue: 0.15))
                         }
                         
-                        Text("Good afternoon, Fadil")
-                            .font(.system(size: 24, weight: .bold))
+                        Text("Shop")
+                            .font(.largeTitle)
+                            .fontWeight(.bold)
                             .foregroundColor(.black)
                             .padding(.top, 4)
                     }
@@ -42,9 +43,13 @@ struct HomeScreen: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "cart.fill")
-                                        .font(.system(size: 18, weight: .semibold))
+                                        .font(.body)
+                                        .fontWeight(.bold)
+                                        .foregroundColor(.black)
                                     Text("Start pairing with your cart")
-                                        .font(.system(size: 16, weight: .semibold))
+                                        .font(.body)
+                                        .fontWeight(.bold)
+                                        .foregroundColor(.black)
                                 }
                                 
                                 // Scan Button
@@ -87,6 +92,10 @@ struct HomeScreen: View {
                                     .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
                                 }
                             }
+                            
+                            ShoppingListPreview(companion: companion)
+                                .padding(.horizontal, 20)
+                                .padding(.top, 8)
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 30)
