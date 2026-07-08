@@ -285,8 +285,8 @@ private struct StoreMapCanvas: View {
         StoreShelf("grocery-2", x: 0.64, y: 0.16, width: 0.045, height: 0.13),
         StoreShelf("pet-aisle", x: 0.76, y: 0.16, width: 0.045, height: 0.13),
         StoreShelf("household", x: 0.84, y: 0.16, width: 0.045, height: 0.13),
-        StoreShelf("produce-left", x: 0.24, y: 0.40, width: 0.075, height: 0.20),
-        StoreShelf("produce-front", x: 0.24, y: 0.62, width: 0.075, height: 0.20),
+        StoreShelf("produce-left", x: 0.24, y: 0.39, width: 0.075, height: 0.18),
+        StoreShelf("produce-front", x: 0.24, y: 0.60, width: 0.075, height: 0.18),
         StoreShelf("baby-aisle", x: 0.34, y: 0.48, width: 0.04, height: 0.32),
         StoreShelf("grocery-side-1", x: 0.42, y: 0.48, width: 0.04, height: 0.32),
         StoreShelf("grocery-side-2", x: 0.50, y: 0.48, width: 0.04, height: 0.32),
@@ -296,13 +296,13 @@ private struct StoreMapCanvas: View {
         StoreShelf("personal-care", x: 0.88, y: 0.36, width: 0.09, height: 0.10),
         StoreShelf("personal-care-2", x: 0.88, y: 0.50, width: 0.09, height: 0.10),
         StoreShelf("household-2", x: 0.88, y: 0.64, width: 0.09, height: 0.10),
-        StoreShelf("bakery", x: 0.28, y: 0.80, width: 0.04, height: 0.20),
-        StoreShelf("frozen-1", x: 0.36, y: 0.80, width: 0.04, height: 0.20),
-        StoreShelf("frozen-2", x: 0.44, y: 0.80, width: 0.04, height: 0.20),
-        StoreShelf("snacks-1", x: 0.52, y: 0.80, width: 0.04, height: 0.20),
-        StoreShelf("snacks-2", x: 0.60, y: 0.80, width: 0.04, height: 0.20),
-        StoreShelf("snacks-3", x: 0.68, y: 0.80, width: 0.04, height: 0.20),
-        StoreShelf("wine-spirits", x: 0.84, y: 0.80, width: 0.055, height: 0.20)
+        StoreShelf("bakery", x: 0.28, y: 0.84, width: 0.04, height: 0.15),
+        StoreShelf("frozen-1", x: 0.36, y: 0.84, width: 0.04, height: 0.15),
+        StoreShelf("frozen-2", x: 0.44, y: 0.84, width: 0.04, height: 0.15),
+        StoreShelf("snacks-1", x: 0.52, y: 0.84, width: 0.04, height: 0.15),
+        StoreShelf("snacks-2", x: 0.60, y: 0.84, width: 0.04, height: 0.15),
+        StoreShelf("snacks-3", x: 0.68, y: 0.84, width: 0.04, height: 0.15),
+        StoreShelf("wine-spirits", x: 0.84, y: 0.84, width: 0.055, height: 0.15)
     ]
 
     var body: some View {
