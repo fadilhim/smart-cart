@@ -287,22 +287,22 @@ private struct StoreMapCanvas: View {
         StoreShelf("household", x: 0.84, y: 0.16, width: 0.045, height: 0.13),
         StoreShelf("produce-left", x: 0.24, y: 0.40, width: 0.075, height: 0.20),
         StoreShelf("produce-front", x: 0.24, y: 0.62, width: 0.075, height: 0.20),
-        StoreShelf("baby-aisle", x: 0.34, y: 0.50, width: 0.04, height: 0.36),
-        StoreShelf("grocery-side-1", x: 0.42, y: 0.50, width: 0.04, height: 0.36),
-        StoreShelf("grocery-side-2", x: 0.50, y: 0.50, width: 0.04, height: 0.36),
-        StoreShelf("beverages-1", x: 0.58, y: 0.50, width: 0.04, height: 0.36),
-        StoreShelf("beverages-2", x: 0.66, y: 0.50, width: 0.04, height: 0.36),
-        StoreShelf("pharmacy", x: 0.74, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("baby-aisle", x: 0.34, y: 0.48, width: 0.04, height: 0.32),
+        StoreShelf("grocery-side-1", x: 0.42, y: 0.48, width: 0.04, height: 0.32),
+        StoreShelf("grocery-side-2", x: 0.50, y: 0.48, width: 0.04, height: 0.32),
+        StoreShelf("beverages-1", x: 0.58, y: 0.48, width: 0.04, height: 0.32),
+        StoreShelf("beverages-2", x: 0.66, y: 0.48, width: 0.04, height: 0.32),
+        StoreShelf("pharmacy", x: 0.74, y: 0.48, width: 0.04, height: 0.32),
         StoreShelf("personal-care", x: 0.88, y: 0.36, width: 0.09, height: 0.10),
         StoreShelf("personal-care-2", x: 0.88, y: 0.50, width: 0.09, height: 0.10),
         StoreShelf("household-2", x: 0.88, y: 0.64, width: 0.09, height: 0.10),
-        StoreShelf("bakery", x: 0.28, y: 0.79, width: 0.04, height: 0.22),
-        StoreShelf("frozen-1", x: 0.36, y: 0.79, width: 0.04, height: 0.22),
-        StoreShelf("frozen-2", x: 0.44, y: 0.79, width: 0.04, height: 0.22),
-        StoreShelf("snacks-1", x: 0.52, y: 0.79, width: 0.04, height: 0.22),
-        StoreShelf("snacks-2", x: 0.60, y: 0.79, width: 0.04, height: 0.22),
-        StoreShelf("snacks-3", x: 0.68, y: 0.79, width: 0.04, height: 0.22),
-        StoreShelf("wine-spirits", x: 0.84, y: 0.79, width: 0.055, height: 0.22)
+        StoreShelf("bakery", x: 0.28, y: 0.80, width: 0.04, height: 0.20),
+        StoreShelf("frozen-1", x: 0.36, y: 0.80, width: 0.04, height: 0.20),
+        StoreShelf("frozen-2", x: 0.44, y: 0.80, width: 0.04, height: 0.20),
+        StoreShelf("snacks-1", x: 0.52, y: 0.80, width: 0.04, height: 0.20),
+        StoreShelf("snacks-2", x: 0.60, y: 0.80, width: 0.04, height: 0.20),
+        StoreShelf("snacks-3", x: 0.68, y: 0.80, width: 0.04, height: 0.20),
+        StoreShelf("wine-spirits", x: 0.84, y: 0.80, width: 0.055, height: 0.20)
     ]
 
     var body: some View {
@@ -336,26 +336,6 @@ private struct StoreMapCanvas: View {
                     }
                 }
 
-                miniShelves(in: size)
-
-                checkoutBlock(title: "Cart\nStation", width: size.width * 0.075, height: size.height * 0.15)
-                    .position(x: size.width * 0.18, y: size.height * 0.71)
-
-                checkoutBlock(title: "Cashier", width: size.width * 0.14, height: size.height * 0.055)
-                    .position(x: size.width * 0.31, y: size.height * 0.99)
-
-                checkoutBlock(title: "Self Checkout", width: size.width * 0.26, height: size.height * 0.055)
-                    .position(x: size.width * 0.62, y: size.height * 0.99)
-
-                VStack(spacing: 4) {
-                    Image(systemName: "figure.walk")
-                        .font(.system(size: 16, weight: .bold))
-                    Text("Entrance")
-                        .font(.system(size: 10, weight: .bold))
-                }
-                .foregroundStyle(Color.primaryGreen)
-                .position(x: size.width * 0.17, y: size.height * 0.985)
-
                 MapTooltip(category: selectedCategory)
                     .frame(width: min(210, size.width * 0.28))
                     .position(
@@ -371,38 +351,6 @@ private struct StoreMapCanvas: View {
         .padding(.top, 8)
     }
 
-    @ViewBuilder
-    private func miniShelves(in size: CGSize) -> some View {
-        let smallShelves = [
-            StoreShelf("mini-a", x: 0.12, y: 0.44, width: 0.035, height: 0.055),
-            StoreShelf("mini-b", x: 0.17, y: 0.44, width: 0.035, height: 0.055),
-            StoreShelf("mini-c", x: 0.12, y: 0.53, width: 0.035, height: 0.055),
-            StoreShelf("mini-d", x: 0.17, y: 0.53, width: 0.035, height: 0.055),
-            StoreShelf("mini-e", x: 0.88, y: 0.75, width: 0.035, height: 0.045),
-            StoreShelf("mini-f", x: 0.93, y: 0.75, width: 0.035, height: 0.045),
-            StoreShelf("mini-g", x: 0.88, y: 0.84, width: 0.035, height: 0.045),
-            StoreShelf("mini-h", x: 0.93, y: 0.84, width: 0.035, height: 0.045)
-        ]
-
-        ForEach(smallShelves) { shelf in
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color.black.opacity(0.16))
-                .frame(width: shelf.width * size.width, height: shelf.height * size.height)
-                .position(x: shelf.x * size.width, y: shelf.y * size.height)
-        }
-    }
-
-    private func checkoutBlock(title: String, width: CGFloat, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 2)
-            .fill(Color.black.opacity(0.14))
-            .frame(width: width, height: height)
-            .overlay {
-                Text(title)
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.black.opacity(0.36))
-                    .multilineTextAlignment(.center)
-            }
-    }
 
     private func category(for shelfID: String) -> StoreCategory? {
         StoreCategory.allCases.first { category in
