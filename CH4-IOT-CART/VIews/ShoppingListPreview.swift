@@ -12,9 +12,12 @@ struct ShoppingListPreview: View {
     @ObservedObject var companion: CompanionClient
     @State private var navigateToList = false
     
-    var items: [ShoppingListItem] {
-        companion.shoppingListItems
-    }
+    @Query(sort: \ShoppingListItem.createdAt, order: .forward)
+    private var items: [ShoppingListItem]
+    
+//    var items: [ShoppingListItem] {
+//        companion.shoppingListItems
+//    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -76,13 +79,14 @@ struct ShoppingListPreview: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(items.prefix(5).enumerated()), id: \.element.id) { index, item in
                                 HStack(spacing: 12) {
-                                    Circle()
-                                        .stroke(Color.gray.opacity(0.4), lineWidth: 2)
-                                        .frame(width: 20, height: 20)
+                                    Image(systemName: item.isCollected ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 20, weight: .medium))
+                                        .foregroundColor(item.isCollected ? Color(red: 0.15, green: 0.45, blue: 0.25) : .gray.opacity(0.6))
                                     
                                     Text(item.name)
                                         .font(.system(size: 16))
-                                        .foregroundColor(.black)
+                                        .strikethrough(item.isCollected)
+                                        .foregroundColor(item.isCollected ? .gray : .black)
                                     
                                     Spacer()
                                 }
@@ -112,9 +116,11 @@ struct ShoppingListPreview: View {
                             Image(systemName: "arrow.up.right.and.arrow.down.left")
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.gray)
-                                .padding(.trailing, 12)
-                                .padding(.top, 8)
+                                .padding(.trailing, 15)
+                                .padding(.top, 12)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        
                     }
                 }
             }

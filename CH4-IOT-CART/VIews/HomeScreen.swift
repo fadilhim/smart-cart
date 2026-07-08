@@ -94,7 +94,6 @@ struct HomeScreen: View {
                             }
                             
                             ShoppingListPreview(companion: companion)
-                                .padding(.horizontal, 20)
                                 .padding(.top, 8)
                         }
                         .padding(.horizontal, 20)

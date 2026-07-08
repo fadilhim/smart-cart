@@ -12,9 +12,11 @@ import Foundation
 final class ShoppingListItem {
     var name: String
     var createdAt: Date
+    var isCollected: Bool
     
-    init(name: String, createdAt: Date = Date()) {
+    init(name: String, createdAt: Date = Date(), isCollected: Bool = false) {
         self.name = name
         self.createdAt = createdAt
+        self.isCollected = isCollected
     }
 }

@@ -13,6 +13,8 @@ import SwiftData
 class CompanionClient: ObservableObject {
     @Published var isConnected: Bool = false
     
+    @Published var shoppingListItems: [ShoppingListItem] = []
+    
     var browser: NWBrowser?
     var connection: NWConnection?
     var modelContext: ModelContext?

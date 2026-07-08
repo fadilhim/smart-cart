@@ -15,7 +15,7 @@ struct CH4_IOT_CARTApp: App {
 
     init() {
         do {
-            container = try ModelContainer(for: GroceryItem.self)
+            container = try ModelContainer(for: GroceryItem.self, ShoppingListItem.self, Receipt.self)
         } catch {
             fatalError("Failed to initialize SwiftData container")
         }
