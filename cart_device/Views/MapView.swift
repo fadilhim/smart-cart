@@ -150,12 +150,6 @@ private struct StoreShelf: Identifiable {
     }
 }
 
-private struct StoreMarker: Identifiable {
-    let id = UUID()
-    let x: CGFloat
-    let y: CGFloat
-}
-
 struct MapView: View {
     @State private var selectedCategory: StoreCategory = .freshProduce
 
@@ -284,47 +278,31 @@ private struct StoreMapCanvas: View {
     let onCategoryTap: (StoreCategory) -> Void
 
     private let shelves: [StoreShelf] = [
-        StoreShelf("meat-top", x: 0.38, y: 0.11, width: 0.045, height: 0.12),
-        StoreShelf("dairy-top", x: 0.45, y: 0.11, width: 0.045, height: 0.12),
-        StoreShelf("dairy-right", x: 0.52, y: 0.11, width: 0.045, height: 0.12),
-        StoreShelf("grocery-1", x: 0.59, y: 0.11, width: 0.045, height: 0.12),
-        StoreShelf("grocery-2", x: 0.68, y: 0.10, width: 0.038, height: 0.15),
-        StoreShelf("pet-aisle", x: 0.80, y: 0.11, width: 0.045, height: 0.12),
-        StoreShelf("household", x: 0.88, y: 0.10, width: 0.038, height: 0.15),
-        StoreShelf("produce-left", x: 0.31, y: 0.33, width: 0.065, height: 0.21),
-        StoreShelf("produce-front", x: 0.31, y: 0.55, width: 0.065, height: 0.21),
-        StoreShelf("baby-aisle", x: 0.39, y: 0.40, width: 0.035, height: 0.39),
-        StoreShelf("grocery-side-1", x: 0.46, y: 0.40, width: 0.035, height: 0.39),
-        StoreShelf("grocery-side-2", x: 0.53, y: 0.40, width: 0.035, height: 0.39),
-        StoreShelf("beverages-1", x: 0.60, y: 0.40, width: 0.035, height: 0.39),
-        StoreShelf("beverages-2", x: 0.67, y: 0.40, width: 0.035, height: 0.39),
-        StoreShelf("pharmacy", x: 0.78, y: 0.39, width: 0.035, height: 0.40),
-        StoreShelf("personal-care", x: 0.90, y: 0.30, width: 0.075, height: 0.10),
-        StoreShelf("personal-care-2", x: 0.90, y: 0.43, width: 0.075, height: 0.10),
-        StoreShelf("household-2", x: 0.90, y: 0.56, width: 0.075, height: 0.10),
-        StoreShelf("bakery", x: 0.28, y: 0.76, width: 0.035, height: 0.38),
-        StoreShelf("frozen-1", x: 0.37, y: 0.76, width: 0.035, height: 0.38),
-        StoreShelf("frozen-2", x: 0.45, y: 0.76, width: 0.035, height: 0.38),
-        StoreShelf("snacks-1", x: 0.53, y: 0.76, width: 0.035, height: 0.38),
-        StoreShelf("snacks-2", x: 0.61, y: 0.76, width: 0.035, height: 0.38),
-        StoreShelf("snacks-3", x: 0.69, y: 0.76, width: 0.035, height: 0.38),
-        StoreShelf("wine-spirits", x: 0.83, y: 0.76, width: 0.055, height: 0.26)
-    ]
-
-    private let markers: [StoreMarker] = [
-        StoreMarker(x: 0.18, y: 0.81),
-        StoreMarker(x: 0.36, y: 0.51),
-        StoreMarker(x: 0.46, y: 0.51),
-        StoreMarker(x: 0.54, y: 0.51),
-        StoreMarker(x: 0.62, y: 0.51),
-        StoreMarker(x: 0.70, y: 0.51),
-        StoreMarker(x: 0.77, y: 0.51),
-        StoreMarker(x: 0.89, y: 0.35),
-        StoreMarker(x: 0.35, y: 0.93),
-        StoreMarker(x: 0.48, y: 0.93),
-        StoreMarker(x: 0.61, y: 0.93),
-        StoreMarker(x: 0.73, y: 0.93),
-        StoreMarker(x: 0.90, y: 0.73)
+        StoreShelf("meat-top", x: 0.32, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("dairy-top", x: 0.40, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("dairy-right", x: 0.48, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("grocery-1", x: 0.56, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("grocery-2", x: 0.64, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("pet-aisle", x: 0.76, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("household", x: 0.84, y: 0.16, width: 0.045, height: 0.13),
+        StoreShelf("produce-left", x: 0.24, y: 0.40, width: 0.075, height: 0.20),
+        StoreShelf("produce-front", x: 0.24, y: 0.62, width: 0.075, height: 0.20),
+        StoreShelf("baby-aisle", x: 0.34, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("grocery-side-1", x: 0.42, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("grocery-side-2", x: 0.50, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("beverages-1", x: 0.58, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("beverages-2", x: 0.66, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("pharmacy", x: 0.74, y: 0.50, width: 0.04, height: 0.36),
+        StoreShelf("personal-care", x: 0.88, y: 0.36, width: 0.09, height: 0.10),
+        StoreShelf("personal-care-2", x: 0.88, y: 0.50, width: 0.09, height: 0.10),
+        StoreShelf("household-2", x: 0.88, y: 0.64, width: 0.09, height: 0.10),
+        StoreShelf("bakery", x: 0.28, y: 0.79, width: 0.04, height: 0.22),
+        StoreShelf("frozen-1", x: 0.36, y: 0.79, width: 0.04, height: 0.22),
+        StoreShelf("frozen-2", x: 0.44, y: 0.79, width: 0.04, height: 0.22),
+        StoreShelf("snacks-1", x: 0.52, y: 0.79, width: 0.04, height: 0.22),
+        StoreShelf("snacks-2", x: 0.60, y: 0.79, width: 0.04, height: 0.22),
+        StoreShelf("snacks-3", x: 0.68, y: 0.79, width: 0.04, height: 0.22),
+        StoreShelf("wine-spirits", x: 0.84, y: 0.79, width: 0.055, height: 0.22)
     ]
 
     var body: some View {
@@ -369,16 +347,6 @@ private struct StoreMapCanvas: View {
                 checkoutBlock(title: "Self Checkout", width: size.width * 0.26, height: size.height * 0.055)
                     .position(x: size.width * 0.62, y: size.height * 0.99)
 
-                ForEach(markers) { marker in
-                    Circle()
-                        .fill(Color.primaryGreen)
-                        .frame(width: 11, height: 11)
-                        .overlay {
-                            Circle().stroke(.white, lineWidth: 2)
-                        }
-                        .position(x: marker.x * size.width, y: marker.y * size.height)
-                }
-
                 VStack(spacing: 4) {
                     Image(systemName: "figure.walk")
                         .font(.system(size: 16, weight: .bold))
@@ -406,14 +374,14 @@ private struct StoreMapCanvas: View {
     @ViewBuilder
     private func miniShelves(in size: CGSize) -> some View {
         let smallShelves = [
-            StoreShelf("mini-a", x: 0.18, y: 0.49, width: 0.035, height: 0.05),
-            StoreShelf("mini-b", x: 0.23, y: 0.49, width: 0.035, height: 0.05),
-            StoreShelf("mini-c", x: 0.18, y: 0.56, width: 0.035, height: 0.05),
-            StoreShelf("mini-d", x: 0.23, y: 0.56, width: 0.035, height: 0.05),
-            StoreShelf("mini-e", x: 0.89, y: 0.62, width: 0.035, height: 0.04),
-            StoreShelf("mini-f", x: 0.94, y: 0.62, width: 0.035, height: 0.04),
-            StoreShelf("mini-g", x: 0.89, y: 0.68, width: 0.035, height: 0.04),
-            StoreShelf("mini-h", x: 0.94, y: 0.68, width: 0.035, height: 0.04)
+            StoreShelf("mini-a", x: 0.12, y: 0.44, width: 0.035, height: 0.055),
+            StoreShelf("mini-b", x: 0.17, y: 0.44, width: 0.035, height: 0.055),
+            StoreShelf("mini-c", x: 0.12, y: 0.53, width: 0.035, height: 0.055),
+            StoreShelf("mini-d", x: 0.17, y: 0.53, width: 0.035, height: 0.055),
+            StoreShelf("mini-e", x: 0.88, y: 0.75, width: 0.035, height: 0.045),
+            StoreShelf("mini-f", x: 0.93, y: 0.75, width: 0.035, height: 0.045),
+            StoreShelf("mini-g", x: 0.88, y: 0.84, width: 0.035, height: 0.045),
+            StoreShelf("mini-h", x: 0.93, y: 0.84, width: 0.035, height: 0.045)
         ]
 
         ForEach(smallShelves) { shelf in
