@@ -13,6 +13,18 @@ enum ShoppingFilter: String, CaseIterable {
     case collected = "Collected Items"
 }
 
+struct ShoppingItem: Identifiable, Equatable {
+    let id: UUID
+    var name: String
+    var isCollected: Bool
+
+    init(id: UUID = UUID(), name: String, isCollected: Bool = false) {
+        self.id = id
+        self.name = name
+        self.isCollected = isCollected
+    }
+}
+
 struct ShoppingListView: View {
     @State private var items: [ShoppingItem] = []
 
