@@ -60,9 +60,9 @@ class DataService {
                     price: 230900
                 ),
                 ProductDefinition(
-                    barcode: "56789",
+                    barcode: "8994887017676",
                     name: "OneMed Duckbill Mask",
-                    aiLabel: "mask",
+                    aiLabel: "OneMedDuckbillMask",
                     price: 54300
                 ),
                 ProductDefinition(
