@@ -14,12 +14,7 @@ enum ShoppingFilter: String, CaseIterable {
 }
 
 struct ShoppingListView: View {
-    @State private var items: [ShoppingItem] = [
-        ShoppingItem(name: "Cat Food", isCollected: true),
-        ShoppingItem(name: "Milk", isCollected: false),
-        ShoppingItem(name: "Eggs", isCollected: false),
-        ShoppingItem(name: "Bread", isCollected: false)
-    ]
+    @State private var items: [ShoppingItem] = []
 
     @State private var selectedFilter: ShoppingFilter = .all
 
