@@ -176,6 +176,7 @@ struct HomeScreen: View {
         case .failed(let error):
             scanMessage = "Failed to verify item: \(error.localizedDescription)"
         case .notInCart(_):
+            scanMessage = "Item not in cart"
         }
     }
 }
