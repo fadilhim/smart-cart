@@ -38,7 +38,21 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     
     override init() {
         super.init()
+//        setupCamera()
+    }
+    
+    func startScanning() {
         setupCamera()
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.captureSession.startRunning()
+        }
+    }
+
+    func stopScanning() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.captureSession.stopRunning()
+        }
     }
     
     private func setupCamera() {

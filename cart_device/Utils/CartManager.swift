@@ -9,9 +9,19 @@ import SwiftUI
 import SwiftData
 import Combine
 
+enum VerifyItemResult {
+    case matched(ProductDefinition)
+    case notFound(barcode: String)
+    case notInCart(ProductDefinition)
+    case missingContext
+    case failed(Error)
+}
+
 class CartManager: ObservableObject {
     @Published var expectedItems: [String: Int] = [:]
     @Published var verifiedCart: [String: Int] = [:]
+    
+    @Published var products: [ProductDefinition] = []
     
     @Published var recommendations: [(name: String, aiLabel: String, confidence: Double)] = []
     
@@ -42,10 +52,10 @@ class CartManager: ObservableObject {
     }
     
     //front cam
-    func registerScan(barcode: String) -> Bool {
+    func registerScan(barcode: String) -> VerifyItemResult {
         guard let context = modelContext else {
             print("CARTMANAGER ERROR: modelContext is nil!")
-            return false
+            return .missingContext
         }
         
         let descriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.barcode == barcode })
@@ -56,15 +66,14 @@ class CartManager: ObservableObject {
                 expectedItems[aiLabel, default: 0] += 1
                 
                 print("CARTMANAGER SUCCESS: Found '\(product.name)'. AI Label: '\(aiLabel)'.")
-                return true
-                
+                return .matched(product)
             } else {
                 print("CARTMANAGER WARNING: Barcode '\(barcode)' NOT FOUND in database.")
-                return false
+                return .notFound(barcode: barcode)
             }
         } catch {
             print("CARTMANAGER ERROR: fetching product: \(error)")
-            return false
+            return .failed(error)
         }
     }
     
@@ -128,6 +137,32 @@ class CartManager: ObservableObject {
         DispatchQueue.main.async {
             self.recommendations = finalRecommendations
             print("UI Recommendations updated: \(finalRecommendations.count) items")
+        }
+    }
+    
+    func removeScannedItem(barcode: String) -> VerifyItemResult {
+        guard let context = modelContext else {
+            return .missingContext
+        }
+
+        let descriptor = FetchDescriptor<ProductDefinition>(
+            predicate: #Predicate { $0.barcode == barcode }
+        )
+
+        do {
+            guard let product = try context.fetch(descriptor).first else {
+                return .notFound(barcode: barcode)
+            }
+
+            guard let index = products.firstIndex(where: { $0.barcode == product.barcode }) else {
+                return .notInCart(product)
+            }
+
+            products.remove(at: index)
+
+            return .matched(product)
+        } catch {
+            return .failed(error)
         }
     }
 }
