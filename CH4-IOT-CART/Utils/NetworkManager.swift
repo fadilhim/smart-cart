@@ -64,6 +64,7 @@ class CompanionClient: ObservableObject {
                     print("Connected to Cart!")
                     self?.receiveLoop()
                     
+                    self?.sendLanguagePreference()
                     self?.sendShoppingList()
                 case .failed(let error):
                     print("Connection failed: \(error)")
@@ -146,6 +147,23 @@ class CompanionClient: ObservableObject {
                     print("Failed to send shopping list: \(error)")
                 } else {
                     print("Successfully sent \(dtos.count) items to tablet!")
+                }
+            }))
+        }
+    }
+    
+    func sendLanguagePreference() {
+        let language = UserDefaults.standard.string(forKey: "appLanguage") ?? "English"
+        let langCode = language == "Bahasa Indonesia" ? "id" : "en"
+        
+        let message = "LANGUAGE:\(langCode)\n"
+        
+        if let data = message.data(using: .utf8) {
+            connection?.send(content: data, completion: .contentProcessed({ error in
+                if let error = error {
+                    print("Failed to send language preference: \(error)")
+                } else {
+                    print("Successfully sent language preference: \(langCode)")
                 }
             }))
         }

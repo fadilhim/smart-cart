@@ -123,6 +123,14 @@ class CartServer: ObservableObject {
                             connection.cancel()
                             return
                         }
+                        else if component.hasPrefix("LANGUAGE:") {
+                            let langCode = String(component.dropFirst("LANGUAGE:".count))
+                            let selectedLanguage = langCode == "id" ? "Bahasa Indonesia" : "English"
+                            
+                            print("🌐 Received language preference from phone: \(selectedLanguage)")
+                            
+                            UserDefaults.standard.set(selectedLanguage, forKey: "appLanguage")
+                        }
                         else if !component.isEmpty {
                             if let jsonData = component.data(using: .utf8),
                                let items = try? JSONDecoder().decode([ShoppingListItemDTO].self, from: jsonData),
