@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 enum ShoppingFilter: String, CaseIterable {
     case all = "All Items"
@@ -13,22 +14,11 @@ enum ShoppingFilter: String, CaseIterable {
     case collected = "Collected Items"
 }
 
-struct ShoppingItem: Identifiable, Equatable {
-    let id: UUID
-    var name: String
-    var isCollected: Bool
-
-    init(id: UUID = UUID(), name: String, isCollected: Bool = false) {
-        self.id = id
-        self.name = name
-        self.isCollected = isCollected
-    }
-}
-
 struct ShoppingListView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var items: [ShoppingItem] = []
+    @Query(sort: \ShoppingListItem.createdAt, order: .forward)
+    private var items: [ShoppingListItem]
 
     @State private var selectedFilter: ShoppingFilter = .all
 
@@ -58,7 +48,7 @@ struct ShoppingListView: View {
                     )
 
                     ChecklistView(
-                        items: $items,
+                        items: items,
                         selectedFilter: $selectedFilter,
                         addable: false
                     )
@@ -174,13 +164,15 @@ struct ShoppingHeaderView: View {
 }
 
 struct ChecklistView: View {
-    @Binding var items: [ShoppingItem]
+    @Environment(\.modelContext) private var modelContext
+
+    let items: [ShoppingListItem]
     @Binding var selectedFilter: ShoppingFilter
     @State private var newItemName = ""
     
     var addable: Bool
 
-    private var visibleItems: [ShoppingItem] {
+    private var visibleItems: [ShoppingListItem] {
         switch selectedFilter {
         case .all:
             return items
@@ -200,12 +192,10 @@ struct ChecklistView: View {
 
             List {
                 ForEach(visibleItems) { item in
-                    if let index = items.firstIndex(where: { $0.id == item.id }) {
-                        ChecklistRow(item: $items[index])
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets())
-                    }
+                    ChecklistRow(item: item)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 }
                 .onDelete(perform: deleteItems)
 
@@ -235,18 +225,32 @@ struct ChecklistView: View {
 
         guard !trimmedName.isEmpty else { return }
 
-        items.append(ShoppingItem(name: trimmedName))
-        newItemName = ""
+        let item = ShoppingListItem(name: trimmedName)
+        modelContext.insert(item)
+
+        do {
+            try modelContext.save()
+            newItemName = ""
+        } catch {
+            print("Error saving shopping list item: \(error)")
+        }
     }
 
     private func deleteItems(at offsets: IndexSet) {
-        let itemIDsToDelete = offsets.map { visibleItems[$0].id }
-        items.removeAll { itemIDsToDelete.contains($0.id) }
+        for offset in offsets {
+            modelContext.delete(visibleItems[offset])
+        }
+
+        do {
+            try modelContext.save()
+        } catch {
+            print("Error deleting shopping list items: \(error)")
+        }
     }
 }
 
 struct ChecklistRow: View {
-    @Binding var item: ShoppingItem
+    @Bindable var item: ShoppingListItem
 
     var body: some View {
         Button {
