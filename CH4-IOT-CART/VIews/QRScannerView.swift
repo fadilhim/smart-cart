@@ -36,16 +36,7 @@ struct QRScannerView: View {
             VStack {
                 Spacer()
                 
-                // Scanning frame
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(Color.white, lineWidth: 2)
-                    .frame(width: 280, height: 280)
-                    .background(
-                        RoundedRectangle(cornerRadius: 24)
-                            .fill(Color.white.opacity(0.1))
-                    )
                 
-                Spacer()
                 
                 // Instruction text
                 Text("Align barcode within the frame to scan")
@@ -61,5 +52,11 @@ struct QRScannerView: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle("Scan QR Code")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: companion.isConnected) { _, isConnected in
+            if isConnected {
+                print("connecting and dismiss")
+                dismiss()
+            }
+        }
     }
 }

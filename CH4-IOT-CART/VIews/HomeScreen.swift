@@ -42,54 +42,103 @@ struct HomeScreen: View {
                         VStack(alignment: .leading, spacing: 24) {
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "cart.fill")
+                                    Image(systemName: companion.isConnected ? "link" : "cart.fill")
                                         .font(.body)
                                         .fontWeight(.bold)
                                         .foregroundColor(.black)
-                                    Text("Start pairing with your cart")
+                                    Text(companion.isConnected ? "Connected to your cart" : "Start pairing with your cart")
                                         .font(.body)
                                         .fontWeight(.bold)
                                         .foregroundColor(.black)
+//                                    Image(systemName: "cart.fill")
+//                                        .font(.body)
+//                                        .fontWeight(.bold)
+//                                        .foregroundColor(.black)
+//                                    Text("Start pairing with your cart")
+//                                        .font(.body)
+//                                        .fontWeight(.bold)
+//                                        .foregroundColor(.black)
                                 }
                                 
-                                // Scan Button
-                                Button(action: {
-                                    navigateToScanner = true
-                                }) {
-                                    ZStack {
-                                        Image("WavePattern")
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fill)
-                                            .frame(height: 80)
-                                            .clipped()
-                                            .opacity(0.15)
-                                        
-                                        HStack(spacing: 12) {
-                                            Image(systemName: "qrcode.viewfinder")
-                                                .font(.system(size: 40, weight: .medium))
-                                                .foregroundColor(.white)
+                                if companion.isConnected {
+                                    Button(action: {
+                                        companion.disconnect()
+                                    }) {
+                                        ZStack {
+                                            Image("WavePattern")
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(height: 80)
+                                                .clipped()
+                                                .opacity(0.15)
                                             
-                                            Text("Scan Cart to Start")
-                                                .font(.system(size: 20, weight: .semibold))
-                                                .foregroundColor(.white)
+                                            HStack(spacing: 12) {
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .font(.system(size: 40, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                
+                                                Text("Disconnect Cart")
+                                                    .font(.system(size: 20, weight: .semibold))
+                                                    .foregroundColor(.white)
+                                            }
                                         }
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 80)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 16)
-                                            .fill(
-                                                LinearGradient(
-                                                    gradient: Gradient(colors: [
-                                                        Color(red: 0.15, green: 0.45, blue: 0.25),
-                                                        Color(red: 0.1, green: 0.35, blue: 0.2)
-                                                    ]),
-                                                    startPoint: .leading,
-                                                    endPoint: .trailing
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 80)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .fill(
+                                                    LinearGradient(
+                                                        gradient: Gradient(colors: [
+                                                            Color(red: 0.8, green: 0.2, blue: 0.2),
+                                                            Color(red: 0.6, green: 0.1, blue: 0.1)
+                                                        ]),
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
                                                 )
-                                            )
-                                    )
-                                    .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
+                                        )
+                                        .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
+                                    }
+                                }else{
+                                    // Scan Button
+                                    Button(action: {
+                                        navigateToScanner = true
+                                    }) {
+                                        ZStack {
+                                            Image("WavePattern")
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(height: 80)
+                                                .clipped()
+                                                .opacity(0.15)
+                                            
+                                            HStack(spacing: 12) {
+                                                Image(systemName: "qrcode.viewfinder")
+                                                    .font(.system(size: 40, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                
+                                                Text("Scan Cart to Start")
+                                                    .font(.system(size: 20, weight: .semibold))
+                                                    .foregroundColor(.white)
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 80)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .fill(
+                                                    LinearGradient(
+                                                        gradient: Gradient(colors: [
+                                                            Color(red: 0.15, green: 0.45, blue: 0.25),
+                                                            Color(red: 0.1, green: 0.35, blue: 0.2)
+                                                        ]),
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
+                                                )
+                                        )
+                                        .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
+                                    }
                                 }
                             }
                             

@@ -24,26 +24,42 @@ struct ContentView: View {
     
     var body: some View {
         Group {
-            if authModel.isLoggedIn {
+//            if authModel.isLoggedIn {
+//                TabView(selection: $selectedTab) {
+//                    HomeScreen(companion: companion)
+//                    .tabItem {
+//                        Image(systemName: "cart.fill")
+//                        Text("Shop")
+//                    }
+//                    .tag(0)
+//                    
+//                    ProfileScreen()
+//                    .tabItem {
+//                        Image(systemName: "person.fill")
+//                        Text("Profile")
+//                    }
+//                    .tag(1)
+//                }
+//                .tint(Color(red: 0.15, green: 0.45, blue: 0.25))
                 TabView(selection: $selectedTab) {
-                    HomeScreen(companion: companion)
+                    HomeScreenRev(companion: companion)
                     .tabItem {
                         Image(systemName: "cart.fill")
-                        Text("Shop")
+                        Text("My Cart")
                     }
                     .tag(0)
                     
-                    ProfileScreen()
+                    ShoppingListRev(companion: companion)
                     .tabItem {
-                        Image(systemName: "person.fill")
-                        Text("Profile")
+                        Image(systemName: "list.bullet.clipboard.fill")
+                        Text("List")
                     }
                     .tag(1)
                 }
                 .tint(Color(red: 0.15, green: 0.45, blue: 0.25))
-            } else {
-                LoginScreen()
-            }
+//            } else {
+//                LoginScreen()
+//            }
         }
         .animation(.easeInOut(duration: 0.3), value: authModel.isLoggedIn)
     }
