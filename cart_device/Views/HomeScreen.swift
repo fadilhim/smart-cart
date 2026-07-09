@@ -7,74 +7,87 @@
 
 import SwiftUI
 import SwiftData
+import VisionKit
 
 struct HomeScreen: View {
+    @State private var scannedCode: String = ""
+    @Query private var cartItems: [GroceryItem]
+    
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
                 HStack (spacing: 0) {
-                    // LEFT SIDE
                     
+                    
+                    // LEFT SIDE
                     VStack {
                         Text("easycart")
-                                .font(.system(size: 25, weight: .bold))
-                                .foregroundColor(.accent)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 40)
-                                .padding(.top, 10)
-                                .padding(.bottom, 20)
+                            .font(.title.weight(.bold))
+                            .foregroundColor(.accent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 40)
+                            .padding(.top, 10)
+                            .padding(.bottom, 20)
                         
                         Spacer()
-                       
+                        
                         Text("Scan Items")
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.largeTitle.weight(.bold))
                             .padding(10)
                         
                         Text("Hold the barcode inside the frame to scan items")
-                            .font(.system(size: 17))
-                            .padding(.bottom, 40)
+                            .font(.body)
+                            .padding(.bottom, 20)
                         
-                        //PLACEHOLDER RECTANGLE FOR CAMERA
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.background)
+                        //CAMERA / REAL CAMERA FEED
+                        ScannerView(scannedCode: $scannedCode)
+                            .frame(height: 300)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
                             .frame(maxWidth: 368, maxHeight: 368)
-                            .padding(.bottom, 40)
-                       
+                            .padding(.bottom, 20)
+                        
                         Text("Move the barcode closer!")
-                            .font(.system(size: 17))
+                            .font(.body)
                             .padding(.bottom, 20)
                             
-                        
                         Spacer()
                         
                         //use toolbar instead
-                        HStack (spacing: 16){
-                                Button(action: {print("Map tapped")})
-                                    {
-                                        Image(systemName: "map.fill")
-                                            .font(.system(size: 20, weight: .semibold))//is it semibold
-                                            .foregroundColor(.text)
-                                            .frame(width: 48, height: 48)
-                                            .background(.ultraThinMaterial)
-                                            .clipShape(Circle())
-                                    }
-                            Button(action: {
-                                    print("List tapped")
-                                }) {
-                                    Image(systemName: "checklist")
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundColor(.text)
-                                        .frame(width: 48, height: 48)
-                                        .background(.ultraThinMaterial)
-                                        .clipShape(Circle())
-                                }
-                            
+                        HStack(spacing: 16) {
+                            Button(action: { print("Map tapped") }) {
+                                Image(systemName: "map.fill")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundColor(.text)
+                                    .frame(width: 48, height: 48)
+                                    .background(.ultraThinMaterial)
+                                    .clipShape(Circle())
                             }
+                            
+                            Button(action: { print("List tapped") }) {
+                                Image(systemName: "checklist")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundColor(.text)
+                                    .frame(width: 48, height: 48)
+                                    .background(.ultraThinMaterial)
+                                    .clipShape(Circle())
+                            }
+                            
+                            Spacer()
+                            
+                            Button(action: { print("Disconnect Cart tapped") }) {
+                                Text("Disconnect Cart")
+                                    .font(.body.weight(.medium))
+                                    .foregroundColor(.text)
+                                    .padding(.vertical, 12)
+                                    .padding(.horizontal, 20)
+                                    .background(.ultraThinMaterial)
+                                    .clipShape(Capsule())
+                            }
+                        }
                         .padding(.bottom, 10)
-                        
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 40)
-                   
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 40)
                     }
                     .foregroundStyle(.white)
                     .background(.primaryGreen)
@@ -86,42 +99,81 @@ struct HomeScreen: View {
                             .fill(Color.tertiaryGrey)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .ignoresSafeArea()
-                        VStack{
-                            Text("My Cart")
-                                .font(.system(size: 32, weight: .bold))
-                                .foregroundStyle(Color.primaryGreen)
-                            
-                            Text("View your scanned items")
-                                .font(.system(size: 20))
-                                .foregroundStyle(Color.text)
-                            
-                            Spacer()
-                            
-                            Image(
-                               systemName: "cart"
-                            )
-                            .font(.system(size: 100))
-                            .foregroundStyle(Color.secondaryText)
-                            
-                            Text("Scan your first item to get started")
-                                .font(.largeTitle)
-                                .foregroundStyle(Color.secondaryText)
-                            
-                                                       
+                        //mengcoba connect
+                        if cartItems.isEmpty {
                             VStack{
-                                Rectangle()
-                                    .fill(Color.accent)
-                                    .frame(maxWidth: .infinity, maxHeight: 128)
-                                    .ignoresSafeArea()
+                                VStack{
+                                    Text("My Cart")
+                                        .font(.largeTitle.weight(.bold))
+                                        .foregroundStyle(Color.primaryGreen)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 40)
+                                    
+                                    Text("View your scanned items")
+                                        .font(.title3)
+                                        .foregroundStyle(Color.text)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 40)
+                                }
+                                
+                                Spacer()
+                                
+                                Image(systemName: "cart")
+                                    .font(.system(size: 100))
+                                    .foregroundStyle(Color.secondaryText)
+                                    .padding(.bottom,20)
+                                
+                                Text("Scan your first item to get started")
+                                    .font(.title2)
+                                    .foregroundStyle(Color.secondaryText)
+                                
+                                Spacer()
+                                
+                                ZStack{
+                                    Rectangle()
+                                        .fill(Color.background)
+                                        .frame(maxWidth: .infinity, maxHeight: 128)
+                                        
+                                    HStack{
+                                        
+                                        VStack(alignment: .leading, spacing: 04) {
+                                            Text("Total")
+                                                .font(.body.weight(.bold))
+                                                .foregroundColor(.text)
+                                            
+                                            Text("Rp-") // You will make this dynamic later
+                                                .font(.largeTitle.weight(.bold))
+                                                .foregroundColor(.primaryGreen)
+                                        }
+                                        .padding(.leading, 40)
+                                        
+                                        Spacer()
+                                        
+                                        Button(action: {
+                                            print("Finish Shopping Tapped")
+                                        }) {
+                                            Text("Finish Shopping")
+                                                .font(.body.weight(.semibold))
+                                                .foregroundColor(.white)
+                                                .padding(.vertical, 16)
+                                                .padding(.horizontal, 24)
+                                                .background(Color.primaryGreen)
+                                                .clipShape(Capsule()) // Makes the perfect pill shape
+                                        }
+                                        .padding(.horizontal, 40)
+                                        .padding(.vertical, 24)
+
+                                    }
+                                    
+                                }
                             }
+                            .ignoresSafeArea(edges: .bottom)
                         }
+                        else {
+                        CartListView()
+                                    }
                     }
                 }
-//                .background {
-//                    Image(.pattern)
-//                        .resizable()
-//                        .edgesIgnoringSafeArea(.all)
-//                }
             }
         }
     }

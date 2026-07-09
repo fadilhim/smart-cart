@@ -88,6 +88,9 @@ struct ScannerView: UIViewControllerRepresentable {
             let previewLayer = AVCaptureVideoPreviewLayer(session: session)
             previewLayer.frame = view.bounds
             previewLayer.videoGravity = .resizeAspectFill
+            if let connection = previewLayer.connection, connection.isVideoRotationAngleSupported(0){
+                connection.videoRotationAngle = 0.0
+            }
             view.layer.addSublayer(previewLayer)
 
             self.session = session
