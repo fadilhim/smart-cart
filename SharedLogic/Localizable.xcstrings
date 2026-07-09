@@ -1,193 +1,150 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "%lld" : {
-
-    },
-    "%lld%% match" : {
-
-    },
-    "✨ Recommended for you" : {
-
-    },
-    "$%.2f" : {
-
-    },
-    "Add new shopping item..." : {
-
-    },
-    "Back" : {
-
-    },
-    "Barcode Not Found" : {
-
-    },
-    "Cancel" : {
-
-    },
-    "cart" : {
-
-    },
-    "Cart ID: %@" : {
-
-    },
-    "Close map" : {
-
-    },
-    "Collected Items" : {
-
-    },
-    "Connected!" : {
-
-    },
-    "Continue" : {
-
-    },
-    "Continue as Guest" : {
-
-    },
-    "Disconnect / Logout" : {
-
-    },
-    "easy" : {
-
-    },
-    "easycart" : {
-
-    },
-    "Expected: %@" : {
-
-    },
-    "Guest Mode" : {
-
-    },
-    "Hold the barcode inside the frame to scan items" : {
-
-    },
-    "How would you like to\ncheck out?" : {
-
-    },
-    "login" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "login"
+  "sourceLanguage": "en",
+  "strings": {
+    "$%.2f": {},
+    "%lld": {},
+    "%lld item%@": {},
+    "%lld%% match": {},
+    "+%lld more": {},
+    "1": {},
+    "Add an item": {},
+    "Add an item to get started.": {},
+    "Add Item": {},
+    "Add new shopping item...": {},
+    "Align barcode within the frame to scan": {},
+    "Back": {},
+    "Barcode Not Found": {},
+    "Cancel": {},
+    "cart": {},
+    "Cart #67": {},
+    "Cart ID: %@": {},
+    "Close map": {},
+    "Collected Items": {},
+    "Connected Cart": {},
+    "Connected to": {},
+    "Connected to your cart": {},
+    "Connected!": {},
+    "Continue": {},
+    "Continue as Guest": {},
+    "Created: %@": {},
+    "Date:": {},
+    "Delete": {},
+    "Disconnect": {},
+    "Disconnect / Logout": {},
+    "Disconnect Cart": {},
+    "Disconnect Cart?": {},
+    "Disconnecting will clear all items from this session. You can't undo this action.": {},
+    "easy": {},
+    "easycart": {},
+    "EN": {},
+    "Error": {},
+    "Expected: %@": {},
+    "Fadil Himawan": {},
+    "Finish Shopping": {},
+    "Guest Mode": {},
+    "Hold the barcode inside the frame to scan items": {},
+    "How would you like to\ncheck out?": {},
+    "ID": {},
+    "Jl. Kediri No 27 Legian": {},
+    "Kec Kuta, Kab Badung, 80361": {},
+    "Kediri 27": {},
+    "Language": {},
+    "List": {},
+    "Log in or sign up": {},
+    "Log out": {},
+    "login": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "login"
           }
         },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "masuk"
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "masuk"
           }
         }
       }
     },
-    "Move the barcode closer!" : {
-
-    },
-    "My Cart" : {
-
-    },
-    "My Shopping List" : {
-
-    },
-    "OK" : {
-
-    },
-    "or" : {
-
-    },
-    "Pay with cash or card at the counter" : {
-
-    },
-    "Payment" : {
-
-    },
-    "Payment Details" : {
-
-    },
-    "Scan and pay instantly with QRIS" : {
-
-    },
-    "Scan Barcode" : {
-
-    },
-    "Scan barcode here to connect your phone" : {
-
-    },
-    "Scan Items" : {
-
-    },
-    "Scan your first item to get started" : {
-
-    },
-    "Security Alert" : {
-
-    },
-    "See what's left on your shopping list" : {
-
-    },
-    "Shopping Cart" : {
-
-    },
-    "Status: Connected to Phone ✓" : {
-
-    },
-    "Status: Guest Mode (No phone connected)" : {
-
-    },
-    "Subtotal" : {
-
-    },
-    "Tap on a category or aisle to see products" : {
-
-    },
-    "This product is not in the database. Please scan a valid item." : {
-
-    },
-    "title.welcome" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Welcome to Grand NotSoLucky!"
+    "Move the barcode closer!": {},
+    "My Cart": {},
+    "My Receipts": {},
+    "My Shopping List": {},
+    "No Items Yet": {},
+    "No receipts found": {},
+    "OK": {},
+    "or": {},
+    "Pay with cash or card at the counter": {},
+    "Payment": {},
+    "Payment Details": {},
+    "Phone number or email": {},
+    "Privacy Policy": {},
+    "Profile": {},
+    "Ready To Shop?": {},
+    "Receipt": {},
+    "Receipt Detail": {},
+    "Rp %.2f": {},
+    "Rp 133.600": {},
+    "Scan a QR code from the phone to populate the list.": {},
+    "Scan and pay instantly with QRIS": {},
+    "Scan Barcode": {},
+    "Scan barcode here to connect your phone": {},
+    "Scan Cart to Start": {},
+    "Scan Items": {},
+    "Scan QR Code": {},
+    "Scan the Cart QR Code": {},
+    "Scan your first item to get started": {},
+    "Security Alert": {},
+    "See details": {},
+    "See what's left on your shopping list": {},
+    "Shop": {},
+    "Shopping Cart": {},
+    "Shopping List": {},
+    "Shopping List Test": {},
+    "Start Pairing": {},
+    "Start pairing with your cart": {},
+    "Status: Connected to Phone ✓": {},
+    "Status: Guest Mode (No phone connected)": {},
+    "Subtotal": {},
+    "Sync your shopping list to a smart cart to track items as you shop.": {},
+    "Tap on a category or aisle to see products": {},
+    "This product is not in the database. Please scan a valid item.": {},
+    "Time:": {},
+    "title.welcome": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Grand NotSoLucky!"
           }
         },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selamat Datang di Grand NotSoLucky!"
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selamat Datang di Grand NotSoLucky!"
           }
         }
       }
     },
-    "Validating Cart" : {
-
-    },
-    "Verification Debug" : {
-
-    },
-    "Verified" : {
-
-    },
-    "Verified: %@" : {
-
-    },
-    "View your scanned items" : {
-
-    },
-    "What are you looking for?" : {
-
-    },
-    "x%lld" : {
-
-    },
-    "You will continue in guest mode without connecting to a phone." : {
-
-    }
+    "Total": {},
+    "Total Price :": {},
+    "Validating Cart": {},
+    "Verification Debug": {},
+    "Verified": {},
+    "Verified: %@": {},
+    "View your scanned items": {},
+    "What are you looking for?": {},
+    "x%lld": {},
+    "You will continue in guest mode without connecting to a phone.": {},
+    "Your list is synced! You can pocket your phone and enjoy shopping.": {},
+    "Your shopping list is empty": {},
+    "⏳ Not Collected": {},
+    "✅ Collected": {},
+    "✨ Recommended for you": {}
   },
-  "version" : "1.2"
+  "version": "1.2"
 }

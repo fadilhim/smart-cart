@@ -2,8 +2,6 @@
 //  ReceiptListView.swift
 //  CH4-IOT-CART
 //
-//  Created by kiki on 07/07/26.
-//
 
 import SwiftUI
 import SwiftData
@@ -11,71 +9,42 @@ import SwiftData
 struct ReceiptListView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Receipt.transactionDate, order: .reverse) private var receipts: [Receipt]
-    @State private var searchText = ""
     
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 Color(red: 0.95, green: 0.97, blue: 0.95)
                     .ignoresSafeArea()
                 
                 VStack(spacing: 0) {
-                    // Search
-                    searchSection
-                    
-                    // Receipt list
                     receiptList
                 }
             }
+            .toolbar(.hidden, for: .tabBar)
             .navigationTitle("Receipt")
             .navigationBarTitleDisplayMode(.large)
             .background(Color(red: 0.95, green: 0.97, blue: 0.95))
-        }
-    }
-    
-    // MARK: - Search
-    private var searchSection: some View {
-        HStack {
-            Image(systemName: "magnifyingglass")
-                .foregroundColor(.gray)
-            
-            TextField("Search receipts", text: $searchText)
-                .textFieldStyle(PlainTextFieldStyle())
-            
-            if !searchText.isEmpty {
-                Button(action: {
-                    searchText = ""
-                }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.gray)
-                }
+            .navigationDestination(for: Receipt.self) { receipt in
+                ReceiptDetailView(receipt: receipt)
             }
-            
-            Image(systemName: "mic")
-                .foregroundColor(.gray)
         }
-        .padding(12)
-        .background(Color(.systemGray5))
-        .cornerRadius(10)
-        .padding(.horizontal)
-        .padding(.vertical, 12)
     }
     
-    // MARK: - Receipt List
     private var receiptList: some View {
         ScrollView {
             VStack(spacing: 12) {
-                if filteredReceipts.isEmpty {
+                if receipts.isEmpty {
                     emptyStateView
                         .padding(.top, 60)
                 } else {
-                    ForEach(filteredReceipts) { receipt in
-                        NavigationLink(destination: ReceiptDetailView(receipt: receipt)) {
+                    ForEach(receipts) { receipt in
+                        NavigationLink(value: receipt) {
                             ReceiptRowView(receipt: receipt)
                                 .padding(16)
                                 .background(Color.white)
                                 .cornerRadius(12)
                                 .shadow(color: Color.black.opacity(0.03), radius: 8, x: 0, y: 2)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(PlainButtonStyle())
                     }
@@ -87,7 +56,6 @@ struct ReceiptListView: View {
         }
     }
     
-    // MARK: - Empty State
     private var emptyStateView: some View {
         VStack(spacing: 12) {
             Image(systemName: "tray")
@@ -99,27 +67,14 @@ struct ReceiptListView: View {
                 .foregroundColor(.gray)
         }
     }
-    
-    // MARK: - Filtered Receipts
-    private var filteredReceipts: [Receipt] {
-        if searchText.isEmpty {
-            return receipts
-        }
-        return receipts.filter { receipt in
-            receipt.items.contains { $0.name.localizedCaseInsensitiveContains(searchText) }
-        }
-    }
 }
 
-// MARK: - Receipt Row View
 struct ReceiptRowView: View {
     let receipt: Receipt
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Top row: Icon + Date
             HStack {
-                // Wallet Icon
                 Image(systemName: "wallet.pass.fill")
                     .font(.system(size: 20))
                     .foregroundColor(.green)
@@ -129,21 +84,27 @@ struct ReceiptRowView: View {
                 
                 Spacer()
                 
-                // Date & Time
                 Text(formatDate(receipt.transactionDate))
                     .font(.caption.weight(.medium))
                     .foregroundColor(.gray)
             }
             
-            // Amount
-            HStack {
+            Rectangle()
+                .fill(Color.gray.opacity(0.2))
+                .frame(height: 1)
+                .padding(.vertical, 10)
+            
+            HStack(spacing: 16) {
+                Image(systemName: "wallet.bifold.fill")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundColor(.black)
+                
                 Text(formatCurrency(receipt.totalAmount))
                     .font(.title3.weight(.bold))
                     .foregroundColor(.black)
                 
                 Spacer()
                 
-                // See Details
                 HStack(spacing: 4) {
                     Text("See details")
                         .font(.subheadline.weight(.medium))
