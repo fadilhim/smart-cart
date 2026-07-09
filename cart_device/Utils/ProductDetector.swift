@@ -28,7 +28,7 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     private lazy var detectionModel: VNCoreMLModel = {
         do {
             let config = MLModelConfiguration()
-            let model = try GroceryDetector(configuration: config).model
+            let model = try SKUDetector2(configuration: config).model
             return try VNCoreMLModel(for: model)
         } catch {
             print("REAR CAM Failed to load CoreML model: \(error)")

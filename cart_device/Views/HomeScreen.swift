@@ -109,85 +109,36 @@ struct HomeScreen: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .ignoresSafeArea()
                         //mengcoba connect
-                        if cartItems.isEmpty {
+                        VStack{
                             VStack{
-                                VStack{
-                                    Text("My Cart")
-                                        .font(.largeTitle.weight(.bold))
-                                        .foregroundStyle(Color.primaryGreen)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.leading, 40)
-                                    
-                                    Text("View your scanned items")
-                                        .font(.title3)
-                                        .foregroundStyle(Color.text)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.leading, 40)
-                                }
+                                Text("My Cart")
+                                    .font(.largeTitle.weight(.bold))
+                                    .foregroundStyle(Color.primaryGreen)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.leading, 40)
                                 
-                                Spacer()
-                                
-                                Image(systemName: "cart")
-                                    .font(.system(size: 100))
-                                    .foregroundStyle(Color.secondaryText)
-                                    .padding(.bottom,20)
-                                
-                                Text("Scan your first item to get started")
-                                    .font(.title2)
-                                    .foregroundStyle(Color.secondaryText)
-                                
-                                Spacer()
-                                
-                                ZStack{
-                                    Rectangle()
-                                        .fill(Color.background)
-                                        .frame(maxWidth: .infinity, maxHeight: 128)
-                                        
-                                    HStack{
-                                        
-                                        VStack(alignment: .leading, spacing: 04) {
-                                            Text("Total")
-                                                .font(.body.weight(.bold))
-                                                .foregroundColor(.text)
-                                            
-                                            Text("Rp-") // You will make this dynamic later
-                                                .font(.largeTitle.weight(.bold))
-                                                .foregroundColor(.primaryGreen)
-                                        }
-                                        .padding(.leading, 40)
-                                        
-                                        Spacer()
-                                        
-                                        Button(action: {
-                                            print("Finish Shopping Tapped")
-                                        }) {
-                                            Text("Finish Shopping")
-                                                .font(.body.weight(.semibold))
-                                                .foregroundColor(.white)
-                                                .padding(.vertical, 16)
-                                                .padding(.horizontal, 24)
-                                                .background(Color.primaryGreen)
-                                                .clipShape(Capsule()) // Makes the perfect pill shape
-                                        }
-                                        .padding(.horizontal, 40)
-                                        .padding(.vertical, 24)
-
-                                    }
-                                    
-                                }
+                                Text("View your scanned items")
+                                    .font(.title3)
+                                    .foregroundStyle(Color.text)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.leading, 40)
                             }
-                            .ignoresSafeArea(edges: .bottom)
+                            
+                            Spacer()
+                            
+                            CartListView()
+                            
+                            Spacer()
+                            
                         }
-                        else {
-                        CartListView()
-                                    }
+                        .ignoresSafeArea(edges: .bottom)
                     }
                 }
             }
         }
         .onAppear {
-            DataService.seedDatabase(context: modelContext)
             cartManager.modelContext = modelContext
+            DataService.seedDatabase(context: modelContext)
         }
         .onChange(of: cartManager.verificationSuccess) { _, success in
             guard success else { return }
@@ -200,32 +151,49 @@ struct HomeScreen: View {
 
             cartManager.verificationSuccess = false
         }
+        .onChange(of: scannedCode) { oldValue, newValue in
+            if !newValue.isEmpty {
+                print("onchange scannedCode: \(newValue)")
+                processScannedBarcode(newValue)
+//                let result = cartManager.registerScan(barcode: newValue)
+//                switch result {
+//                case .matched:
+//                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+//                        isScanningBarcode = false
+//                    }
+//                default:
+//                    showInvalidAlert = true
+//                }
+//                scannedCode = ""
+            }
+        }
     }
     
     private func processScannedBarcode(_ barcode: String) {
         let result = cartManager.registerScan(barcode: barcode)
 
         switch result {
-        case .matched(let product):
-            scanMessage = "\(product.name) added"
-            // FIXME: add to UI
-            
-            scanPhase = .validatingItem
+            case .matched(let product):
+                print("product: \(product.name)")
+                scanMessage = "\(product.name) added"
+                // FIXME: add to UI
+                
+                scanPhase = .validatingItem
 
-            productDetector.cartManager = cartManager
-            productDetector.startScanning()
-//            let verify = cartManager.verifyItemInCart(detectedItemName: product.name)
+                productDetector.cartManager = cartManager
+                productDetector.startScanning()
+    //            let verify = cartManager.verifyItemInCart(detectedItemName: product.name)
 
-        case .notFound(let barcode):
-            scanMessage = "Barcode not found: \(barcode)"
+            case .notFound(let barcode):
+                scanMessage = "Barcode not found: \(barcode)"
 
-        case .missingContext:
-            scanMessage = "Cart is not ready yet"
+            case .missingContext:
+                scanMessage = "Cart is not ready yet"
 
-        case .failed(let error):
-            scanMessage = "Failed to verify item: \(error.localizedDescription)"
-        case .notInCart(_):
-            scanMessage = "Item not in cart"
+            case .failed(let error):
+                scanMessage = "Failed to verify item: \(error.localizedDescription)"
+            case .notInCart(_):
+                scanMessage = "Item not in cart"
         }
     }
 }
