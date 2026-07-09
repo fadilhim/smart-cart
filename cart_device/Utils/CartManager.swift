@@ -35,6 +35,17 @@ class CartManager: ObservableObject {
     
     private let aprioriEngine = AprioriEngine()
     
+    func resetSession() {
+        expectedItems.removeAll()
+        verifiedCart.removeAll()
+        products.removeAll()
+        recommendations.removeAll()
+        verificationSuccess = false
+        showTheftAlert = false
+        alertMessage = ""
+        isRemovingItem = false
+    }
+    
     init() {
         trainWithMockData()
     }

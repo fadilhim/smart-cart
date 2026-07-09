@@ -22,6 +22,7 @@ struct HomeScreen: View {
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
     @State private var scanMessage = "Scan the item barcode"
+    @State private var didResetHomeSession = false
     
     var body: some View {
         NavigationStack {
@@ -36,6 +37,7 @@ struct HomeScreen: View {
         .onAppear {
             DataService.seedDatabase(context: modelContext)
             cartManager.modelContext = modelContext
+            resetHomeSessionIfNeeded()
         }
         .onChange(of: scannedCode) { _, code in
             guard !code.isEmpty, scanPhase == .scanningBarcode, !cartManager.isRemovingItem else { return }
@@ -224,6 +226,27 @@ struct HomeScreen: View {
             }
         }
         .ignoresSafeArea(edges: .bottom)
+    }
+    
+    private func resetHomeSessionIfNeeded() {
+        guard !didResetHomeSession else { return }
+        didResetHomeSession = true
+        
+        productDetector.stopScanning()
+        cartManager.resetSession()
+        scannedCode = ""
+        scanPhase = .scanningBarcode
+        scanMessage = "Scan the item barcode"
+        
+        do {
+            let descriptor = FetchDescriptor<GroceryItem>()
+            let items = try modelContext.fetch(descriptor)
+            items.forEach { modelContext.delete($0) }
+            try modelContext.save()
+            print("Home session reset. Cleared \(items.count) cart items.")
+        } catch {
+            print("Failed to reset home session: \(error)")
+        }
     }
     
     private func processScannedBarcode(_ barcode: String) {
