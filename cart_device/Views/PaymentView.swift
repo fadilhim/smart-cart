@@ -6,96 +6,106 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct PaymentView: View {
-    private let items = PaymentItem.sampleItems
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
 
-    private let subtotal = 148_000
-    private let discount = 3_000
+    private var items: [PaymentItem] {
+        let sourceItems = cartItems.isEmpty ? PaymentItem.sampleItems : cartItems.map { PaymentItem(item: $0) }
+        return sourceItems
+    }
 
-    private var total: Int {
+    private var totalItems: Int {
+        items.reduce(0) { $0 + $1.quantity }
+    }
+
+    private var subtotal: Double {
+        items.reduce(0) { $0 + $1.originalLineTotal }
+    }
+
+    private var discount: Double {
+        items.reduce(0) { $0 + $1.discountAmount }
+    }
+
+    private var total: Double {
         subtotal - discount
     }
 
     var body: some View {
         ZStack {
+            Color.tertiaryGrey.ignoresSafeArea()
+
             Image(.wavePattern2)
                 .resizable()
                 .scaledToFill()
-                .opacity(0.05)
+                .opacity(0.045)
                 .ignoresSafeArea()
 
             GeometryReader { proxy in
-                VStack(alignment: .leading, spacing: 0) {
-                    PaymentHeader()
+                VStack(alignment: .leading, spacing: 28) {
+                    header
 
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .center, spacing: proxy.size.width * 0.03) {
-                            orderSummary
-                                .frame(maxWidth: proxy.size.width * 0.56)
+                    HStack(alignment: .top, spacing: 28) {
+                        itemListCard
+                            .frame(width: proxy.size.width * 0.55)
 
-                            CheckoutChoiceView()
-                                .frame(maxWidth: .infinity)
-                        }
-
-                        ScrollView {
-                            VStack(spacing: 24) {
-                                orderSummary
-                                CheckoutChoiceView()
-                            }
-                        }
-                        .scrollIndicators(.hidden)
+                        OrderSummaryCard(
+                            totalItems: totalItems,
+                            subtotal: subtotal,
+                            discount: discount,
+                            total: total
+                        )
                     }
-                    .padding(.horizontal, proxy.size.width * 0.045)
-                    .padding(.bottom, proxy.size.height * 0.05)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 32)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .background(Color.tertiaryGrey)
+        .navigationBarBackButtonHidden(true)
     }
 
-    private var orderSummary: some View {
-        VStack(spacing: 12) {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(items) { item in
-                        PaymentItemRow(item: item)
-
-                        if item.id != items.last?.id {
-                            Divider()
-                        }
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            PaymentDetailsCard(subtotal: subtotal, discount: discount, total: total)
-        }
-    }
-}
-
-private struct PaymentHeader: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            Button(action: {}) {
+    private var header: some View {
+        HStack(spacing: 18) {
+            Button(action: { dismiss() }) {
                 Image(systemName: "chevron.left")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding()
-                    .background(.white.opacity(0.68), in: Circle())
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(Color.text)
+                    .frame(width: 58, height: 58)
+                    .background(.white.opacity(0.45), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
 
-            Text("Payment")
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.primary)
+            Text("Review Your Cart")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(Color.text)
         }
-        .padding([.horizontal, .top])
-        .padding(.bottom, 8)
+        .padding(.top, 50)
+        .padding(.horizontal, 40)
+    }
+
+    private var itemListCard: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(items) { item in
+                    PaymentItemRow(item: item)
+
+                    if item.id != items.last?.id {
+                        Divider()
+                            .background(Color.black.opacity(0.18))
+                            .padding(.horizontal, 20)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+        }
+        .scrollIndicators(.hidden)
+        .background(.white.opacity(0.36), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxHeight: .infinity)
     }
 }
 
@@ -103,45 +113,46 @@ private struct PaymentItemRow: View {
     let item: PaymentItem
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 28) {
             ProductThumbnail(style: item.thumbnailStyle, title: item.shortName)
+                .frame(width: 86, height: 86)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(item.name)
-                    .font(.body)
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 21, weight: .regular))
+                    .foregroundStyle(Color.text)
                     .lineLimit(2)
 
                 Text("x\(item.quantity)")
-                    .font(.callout)
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(Color.text)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 18)
 
             VStack(alignment: .trailing, spacing: 6) {
-                if let originalPrice = item.originalUnitPrice, originalPrice > item.unitPrice {
-                    HStack(spacing: 4) {
-                        Text(rupiah(originalPrice * item.quantity))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .strikethrough()
+                if item.isDiscounted {
+                    HStack(spacing: 6) {
+                        Text(rupiahWithDecimals(item.originalLineTotal))
+                            .font(.system(size: 16))
+                            .foregroundStyle(.gray)
+                            .strikethrough(true, color: .gray)
 
                         Text(item.discountLabel)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .background(.orange.opacity(0.12), in: Capsule())
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     }
                 }
 
-                Text(rupiah(item.lineTotal))
-                    .font(.body)
-                    .foregroundStyle(.primary)
+                Text(rupiahWithDecimals(item.lineTotal))
+                    .font(.system(size: 21, weight: .regular))
+                    .foregroundStyle(Color.text)
             }
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, 26)
     }
 }
 
@@ -151,208 +162,165 @@ private struct ProductThumbnail: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(style.background)
-                .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
 
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Rectangle()
                     .fill(style.accent)
-                    .aspectRatio(5, contentMode: .fit)
+                    .frame(height: 12)
 
                 Image(systemName: style.symbol)
-                    .font(.title3)
+                    .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(style.accent)
-                    .padding(.vertical, 2)
 
                 Text(title.uppercased())
-                    .font(.caption2.weight(.bold))
+                    .font(.system(size: 9, weight: .bold))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.primary)
-                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(Color.text)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(2)
             }
-            .padding(5)
+            .padding(6)
         }
-        .containerRelativeFrame(.horizontal, count: 12, span: 1, spacing: 0)
-        .aspectRatio(0.72, contentMode: .fit)
         .accessibilityHidden(true)
     }
 }
 
-private struct PaymentDetailsCard: View {
-    let subtotal: Int
-    let discount: Int
-    let total: Int
+private struct OrderSummaryCard: View {
+    let totalItems: Int
+    let subtotal: Double
+    let discount: Double
+    let total: Double
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Payment Details")
-                .font(.headline.weight(.bold))
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Order Summary Cart #67")
+                .font(.system(size: 25, weight: .bold))
+                .foregroundStyle(Color.text)
 
-            detailRow("Subtotal", value: rupiah(subtotal))
-            detailRow("Discounts", value: "- \(rupiah(discount))")
+            VStack(spacing: 16) {
+                summaryRow("Total Items", value: "\(totalItems)")
+                summaryRow("Subtotal", value: rupiah(subtotal))
+                summaryRow("Discounts", value: "- \(rupiah(discount))")
+            }
 
             Divider()
+                .background(Color.black.opacity(0.22))
 
-            HStack {
-                Text("Subtotal")
-                    .font(.headline.weight(.bold))
+            HStack(alignment: .firstTextBaseline) {
+                Text("Total")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Color.text)
 
                 Spacer()
 
                 Text(rupiah(total))
-                    .font(.headline.weight(.bold))
+                    .font(.system(size: 29, weight: .bold))
                     .foregroundStyle(Color.primaryGreen)
             }
+            .padding(.top, 2)
+
+            Button(action: {}) {
+                Text("Proceed to Cashier")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+                    .background(Color.primaryGreen, in: Capsule())
+                    .shadow(color: Color.primaryGreen.opacity(0.28), radius: 8, y: 4)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 20)
         }
-        .padding()
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(20)
+        .background(.white.opacity(0.36), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private func detailRow(_ title: String, value: String) -> some View {
+    private func summaryRow(_ title: String, value: String) -> some View {
         HStack {
             Text(title)
-                .font(.callout)
-
             Spacer()
-
             Text(value)
-                .font(.callout)
         }
-        .foregroundStyle(.primary)
-    }
-}
-
-private struct CheckoutChoiceView: View {
-    var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 16) {
-                Text("How would you like to\ncheck out?")
-                    .font(.title.weight(.bold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.primaryGreen)
-                    .lineSpacing(2)
-
-                Text("Pay with cash or card at the counter")
-                    .font(.callout)
-                    .foregroundStyle(Color.primaryGreen)
-
-                CheckoutButton(title: "Cashier Checkout", systemImage: "person.fill", style: .secondary)
-            }
-
-            HStack(spacing: 14) {
-                Divider()
-                Text("or")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Divider()
-            }
-            .padding(.horizontal)
-
-            VStack(spacing: 16) {
-                Text("Scan and pay instantly with QRIS")
-                    .font(.callout)
-                    .foregroundStyle(Color.primaryGreen)
-
-                CheckoutButton(title: "Self Checkout", systemImage: "qrcode.viewfinder", style: .primary)
-            }
-        }
-        .padding(.horizontal)
-    }
-}
-
-private struct CheckoutButton: View {
-    enum Style {
-        case primary
-        case secondary
-    }
-
-    let title: String
-    let systemImage: String
-    let style: Style
-
-    var body: some View {
-        Button(action: {}) {
-            Label(title, systemImage: systemImage)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(style == .primary ? .white : .primary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical)
-                .background(background)
-                .clipShape(Capsule())
-                .shadow(color: .black.opacity(style == .primary ? 0.16 : 0.08), radius: 12, y: 8)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var background: some View {
-        if style == .primary {
-            Color.primaryGreen
-        } else {
-            LinearGradient(
-                colors: [.white.opacity(0.8), .white.opacity(0.52)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
+        .font(.system(size: 21, weight: .regular))
+        .foregroundStyle(Color.text)
     }
 }
 
 private struct PaymentItem: Identifiable {
-    let id = UUID()
+    let id: String
     let name: String
     let shortName: String
     let quantity: Int
-    let unitPrice: Int
-    let originalUnitPrice: Int?
+    let unitPrice: Double
     let thumbnailStyle: ProductThumbnailStyle
 
-    var lineTotal: Int {
-        unitPrice * quantity
+    init(item: GroceryItem) {
+        id = item.id.uuidString
+        name = item.name
+        shortName = Self.shortName(for: item.name)
+        quantity = item.quantity
+        unitPrice = item.price
+        thumbnailStyle = Self.thumbnailStyle(for: item.name)
+    }
+
+    init(id: String = UUID().uuidString, name: String, shortName: String, quantity: Int, unitPrice: Double, thumbnailStyle: ProductThumbnailStyle) {
+        self.id = id
+        self.name = name
+        self.shortName = shortName
+        self.quantity = quantity
+        self.unitPrice = unitPrice
+        self.thumbnailStyle = thumbnailStyle
+    }
+
+    var originalLineTotal: Double {
+        unitPrice * Double(quantity)
+    }
+
+    var lineTotal: Double {
+        guard isDiscounted else { return originalLineTotal }
+        return (originalLineTotal * 0.83 / 1000).rounded() * 1000
+    }
+
+    var discountAmount: Double {
+        originalLineTotal - lineTotal
+    }
+
+    var isDiscounted: Bool {
+        name == "Indomie Goreng Ori" && quantity >= 5
     }
 
     var discountLabel: String {
-        guard let originalUnitPrice, originalUnitPrice > unitPrice else { return "" }
-
-        let discount = Double(originalUnitPrice - unitPrice) / Double(originalUnitPrice)
-        return discount.formatted(.percent.precision(.fractionLength(0)))
+        guard isDiscounted else { return "" }
+        return "17%"
     }
 
     static let sampleItems = [
-        PaymentItem(
-            name: "Indomilk UHT Full Cream 850ml",
-            shortName: "Milk",
-            quantity: 1,
-            unitPrice: 20_000,
-            originalUnitPrice: nil,
-            thumbnailStyle: .milk
-        ),
-        PaymentItem(
-            name: "Indomie Goreng Ori",
-            shortName: "Mie",
-            quantity: 5,
-            unitPrice: 3_000,
-            originalUnitPrice: 3_600,
-            thumbnailStyle: .noodle
-        ),
-        PaymentItem(
-            name: "Royal Canin Cat Food Hair & Skin 400gr",
-            shortName: "Cat",
-            quantity: 1,
-            unitPrice: 110_000,
-            originalUnitPrice: nil,
-            thumbnailStyle: .petFood
-        ),
-        PaymentItem(
-            name: "Royal Canin Cat Food Hair & Skin 400gr",
-            shortName: "Cat",
-            quantity: 1,
-            unitPrice: 110_000,
-            originalUnitPrice: nil,
-            thumbnailStyle: .petFood
-        )
+        PaymentItem(name: "Indomilk UHT Full Cream 850ml", shortName: "Milk", quantity: 1, unitPrice: 20_000, thumbnailStyle: .milk),
+        PaymentItem(name: "Indomie Goreng Ori", shortName: "Mie", quantity: 5, unitPrice: 3_600, thumbnailStyle: .noodle),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood),
+        PaymentItem(name: "La Fonte Spaghetti 100gr", shortName: "Pasta", quantity: 1, unitPrice: 20_000, thumbnailStyle: .pasta),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood)
     ]
+
+    private static func shortName(for name: String) -> String {
+        if name.contains("Indomilk") { return "Milk" }
+        if name.contains("Indomie") { return "Mie" }
+        if name.contains("Spaghetti") { return "Pasta" }
+        if name.contains("Royal Canin") { return "Cat" }
+        return String(name.prefix(8))
+    }
+
+    private static func thumbnailStyle(for name: String) -> ProductThumbnailStyle {
+        if name.contains("Indomilk") { return .milk }
+        if name.contains("Indomie") { return .noodle }
+        if name.contains("Spaghetti") { return .pasta }
+        if name.contains("Royal Canin") { return .petFood }
+        return .generic
+    }
 }
 
 private struct ProductThumbnailStyle {
@@ -361,11 +329,13 @@ private struct ProductThumbnailStyle {
     let symbol: String
 
     static let milk = ProductThumbnailStyle(background: .white, accent: .blue, symbol: "drop.fill")
-    static let noodle = ProductThumbnailStyle(background: .orange.opacity(0.18), accent: .red, symbol: "takeoutbag.and.cup.and.straw.fill")
+    static let noodle = ProductThumbnailStyle(background: .orange.opacity(0.16), accent: .red, symbol: "takeoutbag.and.cup.and.straw.fill")
     static let petFood = ProductThumbnailStyle(background: .white, accent: .brown, symbol: "pawprint.fill")
+    static let pasta = ProductThumbnailStyle(background: .white, accent: .yellow, symbol: "fork.knife")
+    static let generic = ProductThumbnailStyle(background: .white, accent: .primaryGreen, symbol: "shippingbox.fill")
 }
 
-private func rupiah(_ amount: Int) -> String {
+private func rupiah(_ amount: Double) -> String {
     let formatter = NumberFormatter()
     formatter.numberStyle = .currency
     formatter.currencySymbol = "Rp "
@@ -374,9 +344,24 @@ private func rupiah(_ amount: Int) -> String {
     formatter.maximumFractionDigits = 0
     formatter.minimumFractionDigits = 0
 
-    return formatter.string(from: NSNumber(value: amount)) ?? "Rp \(amount)"
+    return formatter.string(from: NSNumber(value: amount)) ?? "Rp \(Int(amount))"
+}
+
+private func rupiahWithDecimals(_ amount: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .decimal
+    formatter.groupingSeparator = "."
+    formatter.decimalSeparator = ","
+    formatter.minimumFractionDigits = 2
+    formatter.maximumFractionDigits = 2
+
+    return "Rp \(formatter.string(from: NSNumber(value: amount)) ?? "0,00")"
 }
 
 #Preview {
-    PaymentView()
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try! ModelContainer(for: GroceryItem.self, ProductDefinition.self, configurations: config)
+
+    return PaymentView()
+        .modelContainer(container)
 }
