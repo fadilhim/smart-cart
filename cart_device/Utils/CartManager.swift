@@ -29,6 +29,7 @@ class CartManager: ObservableObject {
     
     @Published var showTheftAlert: Bool = false
     @Published var alertMessage: String = ""
+    @Published var isRemovingItem: Bool = false
     
     var modelContext: ModelContext?
     
@@ -160,28 +161,44 @@ class CartManager: ObservableObject {
         }
     }
     
-    func removeScannedItem(barcode: String) -> VerifyItemResult {
+    func removeScannedItem(barcode: String, expectedItem: GroceryItem) -> VerifyItemResult {
         guard let context = modelContext else {
             return .missingContext
         }
 
-        let descriptor = FetchDescriptor<ProductDefinition>(
+        let productDescriptor = FetchDescriptor<ProductDefinition>(
             predicate: #Predicate { $0.barcode == barcode }
         )
 
         do {
-            guard let product = try context.fetch(descriptor).first else {
+            guard let scannedProduct = try context.fetch(productDescriptor).first else {
                 return .notFound(barcode: barcode)
             }
 
-            guard let index = products.firstIndex(where: { $0.barcode == product.barcode }) else {
-                return .notInCart(product)
+            guard scannedProduct.name == expectedItem.name else {
+                return .notInCart(scannedProduct)
             }
 
-            products.remove(at: index)
+            let itemName = expectedItem.name
+            let cartItemDescriptor = FetchDescriptor<GroceryItem>(
+                predicate: #Predicate { $0.name == itemName }
+            )
 
-            return .matched(product)
+            guard let cartItem = try context.fetch(cartItemDescriptor).first else {
+                return .notInCart(scannedProduct)
+            }
+
+            if cartItem.quantity > 1 {
+                cartItem.quantity -= 1
+            } else {
+                context.delete(cartItem)
+            }
+
+            try context.save()
+            print("CARTMANAGER SUCCESS: Removed verified item '\(scannedProduct.name)' from cart UI.")
+            return .matched(scannedProduct)
         } catch {
+            print("CARTMANAGER ERROR: Failed to remove scanned item: \(error)")
             return .failed(error)
         }
     }

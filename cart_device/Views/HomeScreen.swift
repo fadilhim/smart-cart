@@ -38,7 +38,7 @@ struct HomeScreen: View {
             cartManager.modelContext = modelContext
         }
         .onChange(of: scannedCode) { _, code in
-            guard !code.isEmpty, scanPhase == .scanningBarcode else { return }
+            guard !code.isEmpty, scanPhase == .scanningBarcode, !cartManager.isRemovingItem else { return }
             processScannedBarcode(code)
         }
         .onChange(of: cartManager.verificationSuccess) { _, success in
@@ -76,12 +76,19 @@ struct HomeScreen: View {
                     .padding(.bottom, 20)
             }
             
-            ScannerView(scannedCode: $scannedCode)
-                .frame(height: 300)
-                .cornerRadius(10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
-                .frame(maxWidth: 368, maxHeight: 368)
-                .padding(.bottom, 20)
+            if scanPhase == .scanningBarcode && !cartManager.isRemovingItem {
+                ScannerView(scannedCode: $scannedCode)
+                    .frame(height: 300)
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
+                    .frame(maxWidth: 368, maxHeight: 368)
+                    .padding(.bottom, 20)
+            } else {
+                scannerPlaceholder
+                    .frame(height: 300)
+                    .frame(maxWidth: 368, maxHeight: 368)
+                    .padding(.bottom, 20)
+            }
             
             Text(scanMessage)
                 .font(.body)
@@ -122,6 +129,20 @@ struct HomeScreen: View {
         .background(.primaryGreen)
     }
     
+    private var scannerPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Color.white.opacity(0.18))
+            .overlay {
+                VStack(spacing: 12) {
+                    Image(systemName: scanPhase == .validatingItem ? "cart.badge.plus" : "barcode.viewfinder")
+                        .font(.system(size: 48, weight: .semibold))
+                    Text(scanPhase == .validatingItem ? "Waiting for item validation" : "Scanner paused")
+                        .font(.body.weight(.medium))
+                }
+                .foregroundStyle(.white)
+            }
+    }
+    
     private var rightPane: some View {
         ZStack {
             Rectangle()
@@ -132,7 +153,7 @@ struct HomeScreen: View {
             if cartItems.isEmpty {
                 emptyCartView
             } else {
-                CartListView()
+                CartListView(cartManager: cartManager)
             }
         }
     }
@@ -185,9 +206,9 @@ struct HomeScreen: View {
                     
                     Spacer()
                     
-                    Button(action: {
-                        print("Finish Shopping Tapped")
-                    }) {
+                    NavigationLink {
+                        PaymentView()
+                    } label: {
                         Text("Finish Shopping")
                             .font(.body.weight(.semibold))
                             .foregroundColor(.white)
@@ -196,6 +217,7 @@ struct HomeScreen: View {
                             .background(Color.primaryGreen)
                             .clipShape(Capsule())
                     }
+                    .buttonStyle(.plain)
                     .padding(.horizontal, 40)
                     .padding(.vertical, 24)
                 }
