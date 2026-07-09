@@ -34,22 +34,23 @@ struct PaymentView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.tertiaryGrey.ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                Color.tertiaryGrey
 
-            Image(.wavePattern2)
-                .resizable()
-                .scaledToFill()
-                .opacity(0.045)
-                .ignoresSafeArea()
+                Image(.wavePattern2)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+                    .opacity(0.045)
 
-            GeometryReader { proxy in
                 VStack(alignment: .leading, spacing: 28) {
                     header
 
                     HStack(alignment: .top, spacing: 28) {
                         itemListCard
-                            .frame(width: proxy.size.width * 0.55)
+                            .frame(width: (proxy.size.width - 124) * 0.6)
 
                         OrderSummaryCard(
                             totalItems: totalItems,
@@ -57,13 +58,17 @@ struct PaymentView: View {
                             discount: discount,
                             total: total
                         )
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 40)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 48)
                     .padding(.bottom, 32)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .ignoresSafeArea()
         .navigationBarBackButtonHidden(true)
     }
 
@@ -84,7 +89,7 @@ struct PaymentView: View {
                 .foregroundStyle(Color.text)
         }
         .padding(.top, 50)
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 48)
     }
 
     private var itemListCard: some View {
