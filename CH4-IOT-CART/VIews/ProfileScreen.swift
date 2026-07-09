@@ -10,7 +10,6 @@ import SwiftUI
 struct ProfileScreen: View {
     @EnvironmentObject var authModel: AuthModel
     @State private var isEnglish = true
-    
     @State private var navigateToReceipts = false
     
     var body: some View {
@@ -37,10 +36,8 @@ struct ProfileScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     
-                    // Profile Info Card
                     VStack(spacing: 16) {
                         HStack(spacing: 16) {
-                            // Profile Picture
                             ZStack {
                                 Circle()
                                     .fill(Color.gray.opacity(0.2))
@@ -73,10 +70,7 @@ struct ProfileScreen: View {
                     
                     ScrollView {
                         VStack(spacing: 20) {
-                            
-                            // App Preferences Section
                             VStack(alignment: .leading, spacing: 12) {
-                                //receipt
                                 Button(action: {
                                     navigateToReceipts = true
                                 }) {
@@ -105,7 +99,6 @@ struct ProfileScreen: View {
                                 }
                                 .padding(.horizontal, 20)
                                 
-                                //language
                                 Button(action: {
                                     withAnimation {
                                         isEnglish.toggle()
@@ -140,7 +133,6 @@ struct ProfileScreen: View {
                                 }
                                 .padding(.horizontal, 20)
                                 
-                                //privacy policy
                                 Button(action: {
                                     // Navigate to privacy policy
                                 }) {
@@ -169,7 +161,6 @@ struct ProfileScreen: View {
                                 }
                                 .padding(.horizontal, 20)
                                 
-                                //logout
                                 Button(action: {
                                     authModel.logout()
                                 }) {
@@ -196,14 +187,13 @@ struct ProfileScreen: View {
                             }
                         }
                         .padding(.top, 10)
-                        .navigationDestination(isPresented: $navigateToReceipts) {
-                            ReceiptListView()
-                        }
                     }
                 }
             }
+            .navigationDestination(isPresented: $navigateToReceipts) {
+                ReceiptListView()
+            }
         }
-        
     }
 }
 

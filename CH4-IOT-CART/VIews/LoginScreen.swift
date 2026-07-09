@@ -21,10 +21,10 @@ struct LoginScreen: View {
                 // Logo
                 HStack(spacing: 0) {
                     Text("easy")
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
                     Text("cart")
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundColor(Color(red: 0.95, green: 0.55, blue: 0.15))
                 }
                 
@@ -32,7 +32,7 @@ struct LoginScreen: View {
                 
                 // Title
                 Text("Log in or sign up")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.title.weight(.bold))
                     .foregroundColor(.black)
                 
                 Spacer().frame(height: 40)
@@ -60,7 +60,7 @@ struct LoginScreen: View {
                     authModel.login()
                 }) {
                     Text("Continue")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
@@ -80,7 +80,7 @@ struct LoginScreen: View {
                         .fill(Color.gray.opacity(0.2))
                         .frame(height: 1)
                     Text("or")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.body.weight(.medium))
                         .foregroundColor(.gray)
                         .padding(.horizontal, 12)
                     Rectangle()

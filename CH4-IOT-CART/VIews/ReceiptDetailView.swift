@@ -71,14 +71,14 @@ struct ReceiptDetailView: View {
     private var storeInfoSection: some View {
         VStack(spacing: 6) {
             Text("Kediri 27")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.headline.weight(.semibold))
             
             Text("Jl. Kediri No 27 Legian")
-                .font(.system(size: 14))
+                .font(.subheadline)
                 .foregroundColor(.gray)
             
             Text("Kec Kuta, Kab Badung, 80361")
-                .font(.system(size: 14))
+                .font(.subheadline)
                 .foregroundColor(.gray)
         }
         .multilineTextAlignment(.center)
@@ -90,20 +90,20 @@ struct ReceiptDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Date:")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundColor(.gray)
                 Spacer()
                 Text(formatDate(receipt.transactionDate))
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.subheadline.weight(.medium))
             }
             
             HStack {
                 Text("Time:")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundColor(.gray)
                 Spacer()
                 Text(formatTime(receipt.transactionDate))
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.subheadline.weight(.medium))
             }
         }
     }
@@ -115,24 +115,24 @@ struct ReceiptDetailView: View {
                 HStack(alignment: .top, spacing: 12) {
                     // Item Name
                     Text(item.name)
-                        .font(.system(size: 14))
+                        .font(.subheadline)
                         .frame(width: 140, alignment: .leading)
                     
                     // Quantity
                     Text("\(item.quantity)")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .frame(width: 30, alignment: .center)
                         .monospacedDigit()
                     
                     // Unit Price
                     Text(formatCurrencySimple(item.price))
-                        .font(.system(size: 14))
+                        .font(.subheadline)
                         .frame(width: 70, alignment: .trailing)
                         .monospacedDigit()
                     
                     // Total Price
                     Text(formatCurrencySimple(item.price * Double(item.quantity)))
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .frame(alignment: .trailing)
                         .monospacedDigit()
                 }
@@ -146,12 +146,12 @@ struct ReceiptDetailView: View {
             Spacer()
             
             Text("Total Price :")
-                .font(.system(size: 16, weight: .bold))
+                .font(.body.weight(.bold))
             
             Spacer()
             
             Text(formatCurrencySimple(receipt.totalAmount))
-                .font(.system(size: 16, weight: .bold))
+                .font(.body.weight(.bold))
                 .monospacedDigit()
         }
         .padding(.top, 12)
