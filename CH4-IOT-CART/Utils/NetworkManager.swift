@@ -13,6 +13,8 @@ import SwiftData
 class CompanionClient: ObservableObject {
     @Published var isConnected: Bool = false
     
+    @Published var shoppingListItems: [ShoppingListItem] = []
+    
     var browser: NWBrowser?
     var connection: NWConnection?
     var modelContext: ModelContext?
@@ -24,6 +26,11 @@ class CompanionClient: ObservableObject {
     func startBrowsing(for cartID: String) {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
+        
+        let tcpOptions = NWProtocolTCP.Options()
+        tcpOptions.enableKeepalive = true
+        tcpOptions.keepaliveIdle = 2
+        params.defaultProtocolStack.transportProtocol = tcpOptions
         
         let browser = NWBrowser(for: .bonjour(type: "_smartcart._tcp", domain: nil), using: params)
         
@@ -56,6 +63,8 @@ class CompanionClient: ObservableObject {
                     self?.isConnected = true
                     print("Connected to Cart!")
                     self?.receiveLoop()
+                    
+                    self?.sendShoppingList()
                 case .failed(let error):
                     print("Connection failed: \(error)")
                     self?.isConnected = false
@@ -91,7 +100,54 @@ class CompanionClient: ObservableObject {
                 DispatchQueue.main.async { self.isConnected = false }
             } else if error == nil {
                 self.receiveLoop()
+            } else {
+                print("Receive error (Tablet likely disconnected): \(error!)")
+                self.connection?.cancel()
+                DispatchQueue.main.async { self.isConnected = false }
             }
+        }
+    }
+    
+    func disconnect() {
+        if let connection = connection {
+            var byeData = "DISCONNECT".data(using: .utf8)!
+            byeData.append("\n".data(using: .utf8)!)
+            
+            connection.send(content: byeData, completion: .contentProcessed({ [weak self] _ in
+                self?.browser?.cancel()
+                self?.browser = nil
+                self?.connection?.cancel()
+                self?.connection = nil
+                DispatchQueue.main.async {
+                    self?.isConnected = false
+                }
+            }))
+        } else {
+            browser?.cancel()
+            browser = nil
+            isConnected = false
+        }
+    }
+    
+    func sendShoppingList() {
+        guard let context = modelContext else { return }
+        let descriptor = FetchDescriptor<ShoppingListItem>()
+        guard let items = try? context.fetch(descriptor) else { return }
+        
+        let dtos = items.map {
+            ShoppingListItemDTO(name: $0.name, createdAt: $0.createdAt, isCollected: $0.isCollected)
+        }
+        
+        if var data = try? JSONEncoder().encode(dtos) {
+            data.append("\n".data(using: .utf8)!)
+            
+            connection?.send(content: data, completion: .contentProcessed({ error in
+                if let error = error {
+                    print("Failed to send shopping list: \(error)")
+                } else {
+                    print("Successfully sent \(dtos.count) items to tablet!")
+                }
+            }))
         }
     }
 }

@@ -9,9 +9,18 @@ import SwiftUI
 import SwiftData
 import VisionKit
 
+enum ScanPhase {
+    case scanningBarcode
+    case validatingItem
+}
+
 struct HomeScreen: View {
-    @State private var scannedCode: String = ""
-    @Query private var cartItems: [GroceryItem]
+    @Environment(\.modelContext) private var modelContext
+    @State private var scanPhase: ScanPhase = .scanningBarcode
+    @StateObject private var cartManager = CartManager()
+    @StateObject private var productDetector = ProductDetector()
+    @State private var scannedCode = ""
+    @State private var scanMessage = "Scan item barcode"
     
     var body: some View {
         NavigationStack {
@@ -175,6 +184,48 @@ struct HomeScreen: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            DataService.seedDatabase(context: modelContext)
+            cartManager.modelContext = modelContext
+        }
+        .onChange(of: cartManager.verificationSuccess) { _, success in
+            guard success else { return }
+
+            productDetector.stopScanning()
+
+            scannedCode = ""
+            scanPhase = .scanningBarcode
+            scanMessage = "Item verified. Scan next item."
+
+            cartManager.verificationSuccess = false
+        }
+    }
+    
+    private func processScannedBarcode(_ barcode: String) {
+        let result = cartManager.registerScan(barcode: barcode)
+
+        switch result {
+        case .matched(let product):
+            scanMessage = "\(product.name) added"
+            // FIXME: add to UI
+            
+            scanPhase = .validatingItem
+
+            productDetector.cartManager = cartManager
+            productDetector.startScanning()
+//            let verify = cartManager.verifyItemInCart(detectedItemName: product.name)
+
+        case .notFound(let barcode):
+            scanMessage = "Barcode not found: \(barcode)"
+
+        case .missingContext:
+            scanMessage = "Cart is not ready yet"
+
+        case .failed(let error):
+            scanMessage = "Failed to verify item: \(error.localizedDescription)"
+        case .notInCart(_):
+            scanMessage = "Item not in cart"
         }
     }
 }

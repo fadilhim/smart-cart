@@ -14,7 +14,7 @@ struct cart_deviceApp: App {
     
     init() {
         do {
-            container = try ModelContainer(for: GroceryItem.self, ProductDefinition.self)
+            container = try ModelContainer(for: GroceryItem.self, ProductDefinition.self, ShoppingListItem.self)
         } catch {
             fatalError("Failed to initialize SwiftData container")
         }
