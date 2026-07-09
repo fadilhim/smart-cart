@@ -15,6 +15,7 @@ enum ScanPhase {
 
 struct HomeScreen: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scanPhase: ScanPhase = .scanningBarcode
     @StateObject private var cartManager = CartManager()
     @StateObject private var productDetector = ProductDetector()
@@ -29,7 +30,7 @@ struct HomeScreen: View {
                     
                     VStack {
                         Text("easycart")
-                                .font(.system(size: 25, weight: .bold))
+                                .font(.title2.weight(.bold))
                                 .foregroundColor(.accent)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 40)
@@ -39,50 +40,54 @@ struct HomeScreen: View {
                         Spacer()
                        
                         Text("Scan Items")
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.largeTitle.weight(.bold))
                             .padding(10)
                         
-                        Text("Hold the barcode inside the frame to scan items")
-                            .font(.system(size: 17))
-                            .padding(.bottom, 40)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text("Hold the barcode inside the frame to scan items")
+                                .font(.body)
+                                .padding(.bottom, 40)
+                        }
                         
                         //PLACEHOLDER RECTANGLE FOR CAMERA
                         RoundedRectangle(cornerRadius: 16)
                             .fill(Color.background)
+                            .aspectRatio(1, contentMode: .fit)
                             .frame(maxWidth: 368, maxHeight: 368)
                             .padding(.bottom, 40)
                        
                         Text("Move the barcode closer!")
-                            .font(.system(size: 17))
+                            .font(.body)
                             .padding(.bottom, 20)
                             
                         
                         Spacer()
                         
                         //use toolbar instead
-                        HStack (spacing: 16){
-                                Button(action: {print("Map tapped")})
-                                    {
-                                        Image(systemName: "map.fill")
-                                            .font(.system(size: 20, weight: .semibold))//is it semibold
-                                            .foregroundColor(.text)
-                                            .frame(width: 48, height: 48)
-                                            .background(.ultraThinMaterial)
-                                            .clipShape(Circle())
-                                    }
-                            Button(action: {
-                                    print("List tapped")
-                                }) {
-                                    Image(systemName: "checklist")
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundColor(.text)
-                                        .frame(width: 48, height: 48)
-                                        .background(.ultraThinMaterial)
-                                        .clipShape(Circle())
-                                }
-                            
+                        HStack(spacing: 16) {
+                            NavigationLink {
+                                MapView()
+                            } label: {
+                                Image(systemName: "map.fill")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(Color.primaryGreen)
+                                    .frame(width: 52, height: 52)
+                                    .background(.white, in: Circle())
                             }
-                        .padding(.bottom, 10)
+                            .buttonStyle(.plain)
+
+                            NavigationLink {
+                                ShoppingListView()
+                            } label: {
+                                Image(systemName: "checklist")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(Color.primaryGreen)
+                                    .frame(width: 52, height: 52)
+                                    .background(.white, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 28 : 10)
                         
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 40)
@@ -100,11 +105,11 @@ struct HomeScreen: View {
                             .ignoresSafeArea()
                         VStack{
                             Text("My Cart")
-                                .font(.system(size: 32, weight: .bold))
+                                .font(.largeTitle.weight(.bold))
                                 .foregroundStyle(Color.primaryGreen)
                             
                             Text("View your scanned items")
-                                .font(.system(size: 20))
+                                .font(.title3)
                                 .foregroundStyle(Color.text)
                             
                             Spacer()

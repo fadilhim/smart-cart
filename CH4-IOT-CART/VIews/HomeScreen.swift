@@ -17,15 +17,15 @@ struct HomeScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 0) {
                         Text("easy")
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .font(.system(.title, design: .rounded).weight(.bold))
                             .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
                         Text("cart")
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .font(.system(.title, design: .rounded).weight(.bold))
                             .foregroundColor(Color(red: 0.95, green: 0.55, blue: 0.15))
                     }
                     
                     Text("Good afternoon, Fadil")
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.title2.weight(.bold))
                         .foregroundColor(.black)
                         .padding(.top, 4)
                 }
@@ -37,9 +37,9 @@ struct HomeScreen: View {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 8) {
                                 Image(systemName: "cart.fill")
-                                    .font(.system(size: 18, weight: .semibold))
+                                    .font(.headline.weight(.semibold))
                                 Text("Start pairing with your cart")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.body.weight(.semibold))
                             }
                             
                             // Scan Button
@@ -56,11 +56,11 @@ struct HomeScreen: View {
                                     
                                     HStack(spacing: 12) {
                                         Image(systemName: "qrcode.viewfinder")
-                                            .font(.system(size: 40, weight: .medium))
+                                            .font(.largeTitle.weight(.medium))
                                             .foregroundColor(.white)
                                         
                                         Text("Scan Cart to Start")
-                                            .font(.system(size: 20, weight: .semibold))
+                                            .font(.title3.weight(.semibold))
                                             .foregroundColor(.white)
                                     }
                                 }

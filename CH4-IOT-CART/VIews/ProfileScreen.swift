@@ -22,10 +22,10 @@ struct ProfileScreen: View {
                     .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
                 
                 Text("Profile")
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.title.weight(.bold))
                 
                 Text("User settings and information")
-                    .font(.system(size: 16))
+                    .font(.body)
                     .foregroundColor(.gray)
                 
                 Spacer()
@@ -35,7 +35,7 @@ struct ProfileScreen: View {
                     authModel.logout()
                 }) {
                     Text("Log Out")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)

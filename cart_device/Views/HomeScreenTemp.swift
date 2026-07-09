@@ -21,16 +21,16 @@ struct HomeScreenTemp: View {
                 //title
                 if connectionManager.isGuestMode {
                     Text("Guest Mode")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundColor(.white)
                 } else {
                     Text("Connected!")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundColor(.white)
                 }
                 
                 Text("Cart ID: \(connectionManager.cartID)")
-                    .font(.system(size: 16))
+                    .font(.body)
                     .foregroundColor(.white.opacity(0.8))
                 
                 //status
@@ -48,7 +48,7 @@ struct HomeScreenTemp: View {
                     connectionManager.disconnect()
                 }) {
                     Text("Disconnect / Logout")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundColor(.white)
                         .frame(width: 280, height: 50)
                         .background(Capsule().fill(Color.red.opacity(0.8)))

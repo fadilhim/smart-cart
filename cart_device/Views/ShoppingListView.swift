@@ -26,6 +26,8 @@ struct ShoppingItem: Identifiable, Equatable {
 }
 
 struct ShoppingListView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @State private var items: [ShoppingItem] = []
 
     @State private var selectedFilter: ShoppingFilter = .all
@@ -51,7 +53,7 @@ struct ShoppingListView: View {
                             .filter { $0.isCollected }.count
                     )
                     .frame(
-                        width: geometry.size.width * 0.2,
+                        width: geometry.size.width * (dynamicTypeSize.isAccessibilitySize ? 0.28 : 0.2),
                         height: geometry.size.height
                     )
 
@@ -94,9 +96,11 @@ struct ShoppingListView: View {
                             .font(.title.bold())
                             .foregroundStyle(.primaryGreen)
 
-                        Text("See what's left on your shopping list")
-                            .font(.subheadline)
-                            .foregroundStyle(.black.opacity(0.8))
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text("See what's left on your shopping list")
+                                .font(.subheadline)
+                                .foregroundStyle(.black.opacity(0.8))
+                        }
                     }
                 }
 
@@ -105,7 +109,7 @@ struct ShoppingListView: View {
                         // close action
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 24, weight: .medium))
+                            .font(.title2.weight(.medium))
                             .foregroundStyle(.black)
                     }
                     .buttonStyle(.plain)
@@ -154,7 +158,7 @@ struct ShoppingHeaderView: View {
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 24, weight: .medium))
+                        .font(.title2.weight(.medium))
                         .foregroundStyle(.black)
                         .frame(width: 46, height: 46)
                         .background(.white.opacity(0.5))
@@ -208,7 +212,7 @@ struct ChecklistView: View {
                 if addable {
                     HStack(spacing: 12) {
                         Image(systemName: "plus.circle")
-                            .font(.system(size: 22))
+                            .font(.title2)
                             .foregroundStyle(.primaryGreen)
 
                         TextField("Add new shopping item...", text: $newItemName)
@@ -269,6 +273,8 @@ struct ChecklistRow: View {
 }
 
 struct ShoppingSidebar: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @Binding var selectedFilter: ShoppingFilter
 
     let allCount: Int
@@ -278,7 +284,7 @@ struct ShoppingSidebar: View {
     var body: some View {
         VStack(spacing: 24) {
             FilterButton(
-                title: "All Items",
+                title: dynamicTypeSize.isAccessibilitySize ? "All" : "All Items",
                 count: allCount,
                 isSelected: selectedFilter == .all
             ) {
@@ -286,7 +292,7 @@ struct ShoppingSidebar: View {
             }
 
             FilterButton(
-                title: "Remaining Items",
+                title: dynamicTypeSize.isAccessibilitySize ? "Left" : "Remaining Items",
                 count: remainingCount,
                 isSelected: selectedFilter == .remaining
             ) {
@@ -294,7 +300,7 @@ struct ShoppingSidebar: View {
             }
 
             FilterButton(
-                title: "Collected Items",
+                title: dynamicTypeSize.isAccessibilitySize ? "Done" : "Collected Items",
                 count: collectedCount,
                 isSelected: selectedFilter == .collected
             ) {
@@ -309,6 +315,8 @@ struct ShoppingSidebar: View {
 }
 
 struct FilterButton: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let title: String
     let count: Int
     let isSelected: Bool
@@ -316,26 +324,33 @@ struct FilterButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text(title)
-                    .font(.body)
-                    .bold()
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(title)
+                        Text("\(count)")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack {
+                        Text(title)
 
-                Spacer()
+                        Spacer()
 
-                Text("\(count)")
-                    .font(.body)
-                    .bold()
+                        Text("\(count)")
+                    }
+                }
             }
+            .font(.body.weight(.bold))
             .foregroundStyle(isSelected ? .white : Color.primaryGreen)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 20 : 18)
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 18 : 14)
             .background(
-                Capsule()
+                RoundedRectangle(cornerRadius: dynamicTypeSize.isAccessibilitySize ? 28 : 999)
                     .fill(isSelected ? Color.primaryGreen : Color.white)
             )
             .overlay {
-                Capsule()
+                RoundedRectangle(cornerRadius: dynamicTypeSize.isAccessibilitySize ? 28 : 999)
                     .stroke(Color.primaryGreen, lineWidth: isSelected ? 0 : 2)
             }
         }

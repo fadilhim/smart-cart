@@ -95,7 +95,7 @@ struct ReceiptListView: View {
                 .foregroundColor(.gray.opacity(0.5))
             
             Text("No receipts found")
-                .font(.system(size: 16, weight: .medium))
+                .font(.body.weight(.medium))
                 .foregroundColor(.gray)
         }
     }
@@ -131,14 +131,14 @@ struct ReceiptRowView: View {
                 
                 // Date & Time
                 Text(formatDate(receipt.transactionDate))
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.caption.weight(.medium))
                     .foregroundColor(.gray)
             }
             
             // Amount
             HStack {
                 Text(formatCurrency(receipt.totalAmount))
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.title3.weight(.bold))
                     .foregroundColor(.black)
                 
                 Spacer()
@@ -146,9 +146,9 @@ struct ReceiptRowView: View {
                 // See Details
                 HStack(spacing: 4) {
                     Text("See details")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                 }
                 .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
             }

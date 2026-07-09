@@ -1,6 +1,72 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld" : {
+
+    },
+    "%lld%% match" : {
+
+    },
+    "✨ Recommended for you" : {
+
+    },
+    "$%.2f" : {
+
+    },
+    "Add new shopping item..." : {
+
+    },
+    "Back" : {
+
+    },
+    "Barcode Not Found" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "cart" : {
+
+    },
+    "Cart ID: %@" : {
+
+    },
+    "Close map" : {
+
+    },
+    "Collected Items" : {
+
+    },
+    "Connected!" : {
+
+    },
+    "Continue" : {
+
+    },
+    "Continue as Guest" : {
+
+    },
+    "Disconnect / Logout" : {
+
+    },
+    "easy" : {
+
+    },
+    "easycart" : {
+
+    },
+    "Expected: %@" : {
+
+    },
+    "Guest Mode" : {
+
+    },
+    "Hold the barcode inside the frame to scan items" : {
+
+    },
+    "How would you like to\ncheck out?" : {
+
+    },
     "login" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18,6 +84,69 @@
         }
       }
     },
+    "Move the barcode closer!" : {
+
+    },
+    "My Cart" : {
+
+    },
+    "My Shopping List" : {
+
+    },
+    "OK" : {
+
+    },
+    "or" : {
+
+    },
+    "Pay with cash or card at the counter" : {
+
+    },
+    "Payment" : {
+
+    },
+    "Payment Details" : {
+
+    },
+    "Scan and pay instantly with QRIS" : {
+
+    },
+    "Scan Barcode" : {
+
+    },
+    "Scan barcode here to connect your phone" : {
+
+    },
+    "Scan Items" : {
+
+    },
+    "Scan your first item to get started" : {
+
+    },
+    "Security Alert" : {
+
+    },
+    "See what's left on your shopping list" : {
+
+    },
+    "Shopping Cart" : {
+
+    },
+    "Status: Connected to Phone ✓" : {
+
+    },
+    "Status: Guest Mode (No phone connected)" : {
+
+    },
+    "Subtotal" : {
+
+    },
+    "Tap on a category or aisle to see products" : {
+
+    },
+    "This product is not in the database. Please scan a valid item." : {
+
+    },
     "title.welcome" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34,6 +163,30 @@
           }
         }
       }
+    },
+    "Validating Cart" : {
+
+    },
+    "Verification Debug" : {
+
+    },
+    "Verified" : {
+
+    },
+    "Verified: %@" : {
+
+    },
+    "View your scanned items" : {
+
+    },
+    "What are you looking for?" : {
+
+    },
+    "x%lld" : {
+
+    },
+    "You will continue in guest mode without connecting to a phone." : {
+
     }
   },
   "version" : "1.2"
