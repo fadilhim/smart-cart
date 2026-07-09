@@ -8,14 +8,21 @@
 import SwiftUI
 import VisionKit
 import SwiftData
+import AVFoundation
 
 struct QRScannerView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var companion: CompanionClient
     @State private var isScanning = true
 
     var body: some View {
         ZStack {
+            // Dark background
+            Color(red: 0.1, green: 0.1, blue: 0.1)
+                .ignoresSafeArea()
+            
+            // Camera View
             DataScannerView(recognizedItems: $isScanning) { code in
                 print("Scanned QR: \(code)")
                 
@@ -23,14 +30,32 @@ struct QRScannerView: View {
                 
                 isScanning = false
             }
+            .ignoresSafeArea()
             
+            // Overlay with frame
             VStack {
-                Text("Scan the Cart QR Code")
-                    .font(.headline)
-                    .padding()
-                    .background(.ultraThinMaterial)
-                    .cornerRadius(10)
                 Spacer()
+                
+                
+                
+                // Instruction text
+                Text("Align barcode within the frame to scan")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 40)
+                
+                Spacer()
+                    .frame(height: 60)
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .navigationTitle("Scan QR Code")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: companion.isConnected) { _, isConnected in
+            if isConnected {
+                print("connecting and dismiss")
+                dismiss()
             }
         }
     }
