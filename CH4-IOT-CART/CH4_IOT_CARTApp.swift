@@ -11,6 +11,9 @@ import SwiftData
 @main
 struct CH4_IOT_CARTApp: App {
     @StateObject private var authModel = AuthModel()
+    
+    @AppStorage("appLanguage") var selectedLanguage: String = "English"
+    
     let container: ModelContainer
 
     init() {
@@ -27,6 +30,7 @@ struct CH4_IOT_CARTApp: App {
                 .environmentObject(authModel)
                 .modelContainer(container)
                 .preferredColorScheme(.light)
+                .environment(\.locale, Locale(identifier: selectedLanguage == "Bahasa Indonesia" ? "id" : "en"))
         }
     }
 }

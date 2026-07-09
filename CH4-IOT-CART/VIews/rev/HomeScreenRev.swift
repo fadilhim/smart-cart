@@ -12,10 +12,17 @@ struct HomeScreenRev: View {
     @ObservedObject var companion: CompanionClient
     
     @State private var navigateToScanner = false
-    @State private var selectedLanguage: String = "English"
+    
+    @AppStorage("appLanguage") var selectedLanguage: String = "English"
+    
     @State private var showDisconnectAlert = false
         
     let languages = ["English", "Bahasa Indonesia"]
+    
+    private var currentLocale: Locale {
+        let identifier = selectedLanguage == "Bahasa Indonesia" ? "id" : "en"
+        return Locale(identifier: identifier)
+    }
     
     var body: some View {
         NavigationStack {
@@ -35,7 +42,10 @@ struct HomeScreenRev: View {
                             ForEach(languages, id: \.self) { language in
                                 Button(action: {
                                     selectedLanguage = language
-                                    changeAppLanguage(to: language)
+                                    
+                                    if companion.isConnected {
+                                        companion.sendLanguagePreference()
+                                    }
                                 }) {
                                     HStack {
                                         Text(language)
@@ -108,38 +118,20 @@ struct HomeScreenRev: View {
                                 showDisconnectAlert = true
                             }) {
                                 ZStack {
-                                    Image("WavePattern")
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .frame(height: 70)
-                                        .clipped()
-                                        .opacity(0.15)
-                                    
                                     HStack(spacing: 12) {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .font(.system(size: 40, weight: .medium))
-                                            .foregroundColor(.white)
-                                        
                                         Text("Disconnect Cart")
                                             .font(.system(size: 20, weight: .semibold))
-                                            .foregroundColor(.white)
+                                            .foregroundColor(.red)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 70)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 20)
-                                        .fill(
-                                            LinearGradient(
-                                                gradient: Gradient(colors: [
-                                                    Color(red: 0.8, green: 0.2, blue: 0.2),
-                                                    Color(red: 0.6, green: 0.1, blue: 0.1)
-                                                ]),
-                                                startPoint: .leading,
-                                                endPoint: .trailing
-                                            )
-                                        )
+                                .frame(height: 50)
+                                .background(.ultraThinMaterial)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 50)
+                                        .stroke(Color.white.opacity(0.3), lineWidth: 1)
                                 )
+                                .clipShape(RoundedRectangle(cornerRadius: 50))
                                 .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
                             }
                             .alert("Disconnect Cart?", isPresented: $showDisconnectAlert) {
@@ -156,27 +148,16 @@ struct HomeScreenRev: View {
                                 navigateToScanner = true
                             }) {
                                 ZStack {
-                                    Image("WavePattern")
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .frame(height: 70)
-                                        .clipped()
-                                        .opacity(0.15)
-                                    
                                     HStack(spacing: 12) {
-                                        Image(systemName: "qrcode.viewfinder")
-                                            .font(.system(size: 40, weight: .medium))
-                                            .foregroundColor(.white)
-                                        
                                         Text("Start Pairing")
                                             .font(.system(size: 20, weight: .semibold))
                                             .foregroundColor(.white)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 70)
+                                .frame(height: 50)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 20)
+                                    RoundedRectangle(cornerRadius: 50)
                                         .fill(
                                             LinearGradient(
                                                 gradient: Gradient(colors: [
@@ -202,16 +183,11 @@ struct HomeScreenRev: View {
                 }
                 
             }
+            .environment(\.locale, currentLocale)
             .navigationDestination(isPresented: $navigateToScanner) {
                 QRScannerView(companion: companion)
             }
         }
-    }
-    
-    private func changeAppLanguage(to language: String) {
-        print("Language changed to: \(language)")
-        
-        UserDefaults.standard.set(language, forKey: "appLanguage")
     }
 }
 

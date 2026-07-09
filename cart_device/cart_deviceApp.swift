@@ -12,6 +12,8 @@ import SwiftData
 struct cart_deviceApp: App {
     var container: ModelContainer
     
+    @AppStorage("appLanguage") var selectedLanguage: String = "English"
+    
     init() {
         do {
             container = try ModelContainer(for: GroceryItem.self, ProductDefinition.self, ShoppingListItem.self)
@@ -23,6 +25,7 @@ struct cart_deviceApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(\.locale, Locale(identifier: selectedLanguage == "Bahasa Indonesia" ? "id" : "en"))
         }
         .modelContainer(container)
     }
