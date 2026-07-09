@@ -121,7 +121,7 @@ class CartServer: ObservableObject {
                             self?.activeConnections.removeValue(forKey: id)
                             self?.updateConnectionState()
                             connection.cancel()
-                            return // Exit the loop entirely
+                            return
                         }
                         else if !component.isEmpty {
                             if let jsonData = component.data(using: .utf8),
