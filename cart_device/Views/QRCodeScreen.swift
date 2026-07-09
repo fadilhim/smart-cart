@@ -1,10 +1,3 @@
-//
-//  QRCodeScreen.swift
-//  CH4-IOT-CART
-//
-//  Created by kiki on 06/07/26.
-//
-
 import SwiftUI
 
 struct QRCodeScreen: View {
@@ -109,7 +102,7 @@ struct QRCodeScreen: View {
                 .padding()
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                
+
                 Spacer()
                     .padding(.vertical)
 

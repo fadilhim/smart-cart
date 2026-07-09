@@ -21,7 +21,8 @@ struct HomeScreen: View {
     @StateObject private var cartManager = CartManager()
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
-    @State private var scanMessage = "Scan item barcode"
+    @State private var scanMessage = "Scan the item barcode"
+    @State private var didResetHomeSession = false
     
     var body: some View {
         NavigationStack {
@@ -36,9 +37,10 @@ struct HomeScreen: View {
         .onAppear {
             DataService.seedDatabase(context: modelContext)
             cartManager.modelContext = modelContext
+            resetHomeSessionIfNeeded()
         }
         .onChange(of: scannedCode) { _, code in
-            guard !code.isEmpty, scanPhase == .scanningBarcode else { return }
+            guard !code.isEmpty, scanPhase == .scanningBarcode, !cartManager.isRemovingItem else { return }
             processScannedBarcode(code)
         }
         .onChange(of: cartManager.verificationSuccess) { _, success in
@@ -48,7 +50,7 @@ struct HomeScreen: View {
 
             scannedCode = ""
             scanPhase = .scanningBarcode
-            scanMessage = "Item verified. Scan next item."
+            scanMessage = "Item verified. Scan the next item."
 
             cartManager.verificationSuccess = false
         }
@@ -76,15 +78,24 @@ struct HomeScreen: View {
                     .padding(.bottom, 20)
             }
             
-            ScannerView(scannedCode: $scannedCode)
-                .frame(height: 300)
-                .cornerRadius(10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
-                .frame(maxWidth: 368, maxHeight: 368)
-                .padding(.bottom, 20)
+            if scanPhase == .scanningBarcode && !cartManager.isRemovingItem {
+                ScannerView(scannedCode: $scannedCode)
+                    .frame(height: 300)
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
+                    .frame(maxWidth: 368, maxHeight: 368)
+                    .padding(.bottom, 20)
+            } else {
+                scannerPlaceholder
+                    .frame(height: 300)
+                    .frame(maxWidth: 368, maxHeight: 368)
+                    .padding(.bottom, 20)
+            }
             
-            Text("Move the barcode closer!")
+            Text(scanMessage)
                 .font(.body)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
                 .padding(.bottom, 20)
             
             Spacer()
@@ -120,6 +131,20 @@ struct HomeScreen: View {
         .background(.primaryGreen)
     }
     
+    private var scannerPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Color.white.opacity(0.18))
+            .overlay {
+                VStack(spacing: 12) {
+                    Image(systemName: scanPhase == .validatingItem ? "cart.badge.plus" : "barcode.viewfinder")
+                        .font(.system(size: 48, weight: .semibold))
+                    Text(scanPhase == .validatingItem ? "Waiting for item validation" : "Scanner paused")
+                        .font(.body.weight(.medium))
+                }
+                .foregroundStyle(.white)
+            }
+    }
+    
     private var rightPane: some View {
         ZStack {
             Rectangle()
@@ -130,7 +155,7 @@ struct HomeScreen: View {
             if cartItems.isEmpty {
                 emptyCartView
             } else {
-                CartListView()
+                CartListView(cartManager: cartManager)
             }
         }
     }
@@ -183,9 +208,9 @@ struct HomeScreen: View {
                     
                     Spacer()
                     
-                    Button(action: {
-                        print("Finish Shopping Tapped")
-                    }) {
+                    NavigationLink {
+                        PaymentView()
+                    } label: {
                         Text("Finish Shopping")
                             .font(.body.weight(.semibold))
                             .foregroundColor(.white)
@@ -194,6 +219,7 @@ struct HomeScreen: View {
                             .background(Color.primaryGreen)
                             .clipShape(Capsule())
                     }
+                    .buttonStyle(.plain)
                     .padding(.horizontal, 40)
                     .padding(.vertical, 24)
                 }
@@ -202,12 +228,33 @@ struct HomeScreen: View {
         .ignoresSafeArea(edges: .bottom)
     }
     
+    private func resetHomeSessionIfNeeded() {
+        guard !didResetHomeSession else { return }
+        didResetHomeSession = true
+        
+        productDetector.stopScanning()
+        cartManager.resetSession()
+        scannedCode = ""
+        scanPhase = .scanningBarcode
+        scanMessage = "Scan the item barcode"
+        
+        do {
+            let descriptor = FetchDescriptor<GroceryItem>()
+            let items = try modelContext.fetch(descriptor)
+            items.forEach { modelContext.delete($0) }
+            try modelContext.save()
+            print("Home session reset. Cleared \(items.count) cart items.")
+        } catch {
+            print("Failed to reset home session: \(error)")
+        }
+    }
+    
     private func processScannedBarcode(_ barcode: String) {
         let result = cartManager.registerScan(barcode: barcode)
 
         switch result {
         case .matched(let product):
-            scanMessage = "\(product.name) added"
+            scanMessage = "Now place \(product.name) in the cart"
             scanPhase = .validatingItem
 
             productDetector.cartManager = cartManager

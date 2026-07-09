@@ -69,7 +69,7 @@ struct ContentViewTemp: View {
                 .padding(.horizontal)
                 
                 //cart list
-                CartListView().frame(maxHeight: 150)
+                CartListView(cartManager: cartManager).frame(maxHeight: 150)
             
                 //apriori recommendation
                 RecommendationsSection(recommendations: cartManager.recommendations)

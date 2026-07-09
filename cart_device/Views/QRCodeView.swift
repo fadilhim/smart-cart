@@ -1,12 +1,5 @@
-//
-//  QRCodeView.swift
-//  CH4-IOT-CART
-//
-//  Created by kiki on 30/06/26.
-//
-
-import SwiftUI
 import CoreImage.CIFilterBuiltins
+import SwiftUI
 
 struct QRCodeView: View {
     let context = CIContext()
@@ -25,7 +18,10 @@ struct QRCodeView: View {
     func generateQRCode(from string: String) -> UIImage? {
         filter.message = Data(string.utf8)
         if let outputImage = filter.outputImage {
-            if let cgimg = context.createCGImage(outputImage, from: outputImage.extent) {
+            if let cgimg = context.createCGImage(
+                outputImage,
+                from: outputImage.extent
+            ) {
                 return UIImage(cgImage: cgimg)
             }
         }
