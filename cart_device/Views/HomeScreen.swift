@@ -83,7 +83,7 @@ struct HomeScreen: View {
                 .frame(maxWidth: 368, maxHeight: 368)
                 .padding(.bottom, 20)
             
-            Text(scanMessage)
+            Text("Move the barcode closer!")
                 .font(.body)
                 .padding(.bottom, 20)
             

@@ -7,194 +7,453 @@
 
 import SwiftUI
 import SwiftData
+import AVFoundation
 
 struct CartListView: View {
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var items: [GroceryItem]
+    @State private var isShowingRemovalConfirmation = false
+    
+    private var originalTotal: Double {
+        items.reduce(0) { total, item in
+            total + item.price * Double(item.quantity)
+        }
+    }
+    
+    private var discountedTotal: Double {
+        items.reduce(0) { total, item in
+            total + finalPrice(for: item)
+        }
+    }
+    
+    private var savedPercentage: Int {
+        guard originalTotal > 0 else { return 0 }
+        return Int(((originalTotal - discountedTotal) / originalTotal * 100).rounded())
+    }
+    
+    private func isDiscountApplied(for item: GroceryItem) -> Bool {
+        item.name == "Indomie Goreng Ori" && item.quantity >= 5
+    }
+    
+    private func finalPrice(for item: GroceryItem) -> Double {
+        let originalPrice = item.price * Double(item.quantity)
+        guard isDiscountApplied(for: item) else { return originalPrice }
+        return (originalPrice * 0.83 / 1000).rounded() * 1000
+    }
+    
+    private func formattedRupiah(_ amount: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = "."
+        formatter.decimalSeparator = ","
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        
+        let number = NSNumber(value: amount)
+        return "Rp \(formatter.string(from: number) ?? "0,00")"
+    }
     
     var body: some View {
-        VStack(spacing: 0) {
-            
-            // 1. SCROLLABLE ITEMS AREA
-            ScrollView {
-                VStack(spacing: 16) {
-                    ForEach(items) { item in
-                        let isDiscounted = item.name == "Indomie Goreng Ori"
-                        let isSuggestedProduct = item.name == "La Fonte Spaghetti 100gr"
-                        let hasPromotion = isDiscounted || isSuggestedProduct
-                        
-                        VStack(spacing: 0) {
-                            HStack {
-                                // Placeholder for your item image
-                                Rectangle()
-                                    .fill(Color.gray.opacity(0.2))
-                                    .frame(width: 99, height: 99)
-                                    .cornerRadius(8)
-                                    .padding(.leading, 12)
-                                    .padding(.vertical, 12)
-                                    .padding(.trailing, 12)
-                                
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(item.name)
-                                        .font(.body)
-                                        .foregroundColor(.text)
-                                    
-                                    // Custom minus/plus stepper
-                                    HStack(spacing: 16) {
-                                        Button(action: { print("Minus tapped") }) {
-                                            Image(systemName: "minus")
-                                                .font(.system(size: 16, weight: .bold))
-                                                .foregroundColor(.black)
-                                        }
-                                        
-                                        Text("1")
-                                            .font(.body.weight(.bold))
-                                        
-                                        Button(action: { print("Plus tapped") }) {
-                                            Image(systemName: "plus")
-                                                .font(.system(size: 16, weight: .bold))
-                                                .foregroundColor(.white) // White plus sign
-                                                .frame(width: 32, height: 32) // Forces the background into a square
-                                                .background(Color.accent) // Uses your orange accent color
-                                                .clipShape(Circle()) // Rounds the square into a perfect circle
-                                        }
-                                    }
-                                    .padding(.leading, 16)
-                                    .padding(.trailing, 4)
-                                    .padding(.vertical, 4)
-                                    .overlay(
-                                        Capsule().stroke(Color.gray.opacity(0.5), lineWidth: 1)
-                                    )
-                                }
-                                
-                                Spacer()
-                                
-                                // Formatted Price
-                                Text("Rp \(item.price, specifier: "%.2f")")
-                                    .font(.body.weight(.medium))
-                                    .foregroundColor(.text)
-                                    .padding(.trailing, 12)
-                            }
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 0)
-                            .background(
-                                RoundedRectangle(cornerRadius: hasPromotion ? 12 : 0)
-                                    .fill(Color.white)
-                            )
+        ZStack {
+            if items.isEmpty {
+                VStack {
+                    
+                    Spacer()
+                    
+                    Image(systemName: "cart")
+                        .font(.system(size: 100))
+                        .foregroundStyle(Color.gray) // Ensure you have Color.secondaryText defined, or use .gray
+                        .padding(.bottom, 20)
+                    
+                    Text("Scan your first item to get started")
+                        .font(.title2)
+                        .foregroundStyle(Color.gray)
+                    
+                    Spacer()
+                    
+                    ZStack{
+                        Rectangle()
+                            .fill(Color.background)
+                            .frame(maxWidth: .infinity, maxHeight: 128)
                             
-                            if isDiscounted {
-                                Text("Buy 4 more, get 17% off")
+                        HStack{
+                            
+                            VStack(alignment: .leading, spacing: 04) {
+                                Text("Total")
                                     .font(.body.weight(.bold))
+                                    .foregroundColor(.text)
+                                
+                                Text("Rp-") // You will make this dynamic later
+                                    .font(.largeTitle.weight(.bold))
+                                    .foregroundColor(.primaryGreen)
+                            }
+                            .padding(.leading, 40)
+                            
+                            Spacer()
+                            
+                            Button(action: {
+                                print("Finish Shopping Tapped")
+                            }) {
+                                Text("Finish Shopping")
+                                    .font(.body.weight(.semibold))
                                     .foregroundColor(.white)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 20)
-                                    .padding(.top, 14)
-                                    .padding(.bottom, 10)
-                                    .background(Color.accent)
-                                    .padding(.top, -6)
-                            } else if isSuggestedProduct {
-                                HStack(alignment: .center) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("You Might Also Need")
+                                    .padding(.vertical, 16)
+                                    .padding(.horizontal, 24)
+                                    .background(Color.primaryGreen)
+                                    .clipShape(Capsule()) // Makes the perfect pill shape
+                            }
+                            .padding(.horizontal, 40)
+                            .padding(.vertical, 24)
+
+                        }
+                        
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.tertiaryGrey)
+            }else{
+                VStack(spacing: 0) {
+                
+                // 1. SCROLLABLE ITEMS AREA
+                ScrollView {
+                    VStack(spacing: 16) {
+                        ForEach(items) { item in
+                            let isDiscounted = item.name == "Indomie Goreng Ori"
+                            let discountIsApplied = isDiscountApplied(for: item)
+                            let shouldShowDiscountBanner = isDiscounted && !discountIsApplied
+                            let isSuggestedProduct = item.name == "La Fonte Spaghetti 100gr"
+                            let hasPromotion = shouldShowDiscountBanner || isSuggestedProduct
+                            
+                            VStack(spacing: 0) {
+                                HStack {
+                                    // Placeholder for your item image
+                                    Rectangle()
+                                        .fill(Color.gray.opacity(0.2))
+                                        .frame(width: 99, height: 99)
+                                        .cornerRadius(8)
+                                        .padding(.leading, 12)
+                                        .padding(.vertical, 12)
+                                        .padding(.trailing, 12)
+                                    
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(item.name)
                                             .font(.body)
-                                            .foregroundColor(.white)
+                                            .foregroundColor(.text)
                                         
-                                        Text("Parmesan Cheese Pasta")
-                                            .font(.body.weight(.bold))
-                                            .foregroundColor(.white)
+                                        // Custom minus/plus stepper
+                                        HStack(spacing: 16) {
+                                            Button(action: {
+                                                if item.quantity > 1 {
+                                                    item.quantity -= 1
+                                                }
+                                                isShowingRemovalConfirmation = true
+                                            }) {
+                                                Image(systemName: "minus")
+                                                    .font(.system(size: 16, weight: .bold))
+                                                    .foregroundColor(.black)
+                                            }
+                                            
+                                            Text("\(item.quantity)")
+                                                .font(.body.weight(.bold))
+                                            
+                                            Button(action: { item.quantity += 1 }) {
+                                                Image(systemName: "plus")
+                                                    .font(.system(size: 16, weight: .bold))
+                                                    .foregroundColor(.white) // White plus sign
+                                                    .frame(width: 32, height: 32) // Forces the background into a square
+                                                    .background(Color.accent) // Uses your orange accent color
+                                                    .clipShape(Circle()) // Rounds the square into a perfect circle
+                                            }
+                                        }
+                                        .padding(.leading, 16)
+                                        .padding(.trailing, 4)
+                                        .padding(.vertical, 4)
+                                        .overlay(
+                                            Capsule().stroke(Color.gray.opacity(0.5), lineWidth: 1)
+                                        )
                                     }
                                     
                                     Spacer()
                                     
-                                    Button(action: { print("Find Product tapped") }) {
-                                        Text("Find Product")
-                                            .font(.body.weight(.bold))
-                                            .foregroundColor(.accent)
-                                            .padding(.horizontal, 18)
-                                            .padding(.vertical, 10)
-                                            .background(Color.white)
-                                            .clipShape(Capsule())
+                                    // Formatted Price
+                                    if discountIsApplied {
+                                        VStack(alignment: .trailing, spacing: 4) {
+                                            HStack(spacing: 6) {
+                                                Text(formattedRupiah(item.price * Double(item.quantity)))
+                                                    .font(.body)
+                                                    .foregroundColor(.gray)
+                                                    .strikethrough(true, color: .gray)
+                                                
+                                                Text("17%")
+                                                    .font(.caption.weight(.bold))
+                                                    .foregroundColor(.accent)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 3)
+                                                    .background(Color.accent.opacity(0.18))
+                                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                            }
+                                            
+                                            Text(formattedRupiah(finalPrice(for: item)))
+                                                .font(.body.weight(.medium))
+                                                .foregroundColor(.text)
+                                        }
+                                        .padding(.trailing, 12)
+                                    } else {
+                                        Text(formattedRupiah(item.price * Double(item.quantity)))
+                                            .font(.body.weight(.medium))
+                                            .foregroundColor(.text)
+                                            .padding(.trailing, 12)
                                     }
                                 }
-                                .padding(.horizontal, 20)
-                                .padding(.top, 14)
-                                .padding(.bottom, 14)
-                                .background(Color.accent)
-                                .padding(.top, -6)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 0)
+                                .background(
+                                    RoundedRectangle(cornerRadius: hasPromotion ? 12 : 0)
+                                        .fill(Color.white)
+                                )
+                                
+                                if shouldShowDiscountBanner {
+                                    Text("Buy 4 more, get 17% off")
+                                        .font(.body.weight(.bold))
+                                        .foregroundColor(.white)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 20)
+                                        .padding(.top, 14)
+                                        .padding(.bottom, 10)
+                                        .background(Color.accent)
+                                        .padding(.top, -6)
+                                } else if isSuggestedProduct {
+                                    HStack(alignment: .center) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("You Might Also Need")
+                                                .font(.body)
+                                                .foregroundColor(.white)
+                                            
+                                            Text("Parmesan Cheese Pasta")
+                                                .font(.body.weight(.bold))
+                                                .foregroundColor(.white)
+                                        }
+                                        
+                                        Spacer()
+                                        
+                                        Button(action: { print("Find Product tapped") }) {
+                                            Text("Find Product")
+                                                .font(.body.weight(.bold))
+                                                .foregroundColor(.accent)
+                                                .padding(.horizontal, 18)
+                                                .padding(.vertical, 10)
+                                                .background(Color.white)
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 14)
+                                    .padding(.bottom, 14)
+                                    .background(Color.accent)
+                                    .padding(.top, -6)
+                                }
                             }
-                        }
-                        .background(hasPromotion ? Color.accent : Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay {
-                            if hasPromotion {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.accent, lineWidth: 1.5)
+                            .background(hasPromotion ? Color.accent : Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay {
+                                if hasPromotion {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(Color.accent, lineWidth: 1.5)
+                                }
                             }
+                            
+                            Divider()
                         }
+                    }
+                    .padding(24) // Internal padding inside the white card
+                    .background(Color.white)
+                    .cornerRadius(16)
+                    .padding(.horizontal, 40) // External padding keeping it off the screen edges
+                    .padding(.top, 20)
+                }
+                
+                // 2. STICKY BOTTOM BAR
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Total")
+                            .font(.body.weight(.bold))
+                            .foregroundColor(.text)
                         
-                        Divider()
+                        Text(formattedRupiah(discountedTotal))
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundColor(.primaryGreen)
+                        
+                        if savedPercentage > 0 {
+                            Text("Saved \(savedPercentage)%")
+                                .font(.body)
+                                .foregroundColor(.accent)
+                        }
+                    }
+                    
+                    Spacer()
+                    
+                    Button(action: {
+                        print("Finish Shopping Tapped")
+                    }) {
+                        Text("Finish Shopping")
+                            .font(.body.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.vertical, 16)
+                            .padding(.horizontal, 24)
+                            .background(Color.primaryGreen)
+                            .clipShape(Capsule()) // Makes the perfect pill shape
                     }
                 }
-                .padding(24) // Internal padding inside the white card
+                .padding(.horizontal, 40)
+                .padding(.vertical, 24)
                 .background(Color.white)
-                .cornerRadius(16)
-                .padding(.horizontal, 40) // External padding keeping it off the screen edges
-                .padding(.top, 20)
+                // This pushes the white background all the way through the iPad's bottom safe area
+                .ignoresSafeArea(edges: .bottom)
+                }
+                // Ensure the background behind the scroll view matches the grey from your right-side ZStack
+                .background(Color.tertiaryGrey)
             }
             
-            // 2. STICKY BOTTOM BAR
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Total")
-                        .font(.body.weight(.bold))
-                        .foregroundColor(.text)
-                    
-                    Text("Rp 133.600")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundColor(.primaryGreen)
-                }
+            
+            if isShowingRemovalConfirmation {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
                 
-                Spacer()
-                
-                Button(action: {
-                    print("Finish Shopping Tapped")
-                }) {
-                    Text("Finish Shopping")
-                        .font(.body.weight(.semibold))
-                        .foregroundColor(.white)
-                        .padding(.vertical, 16)
-                        .padding(.horizontal, 24)
-                        .background(Color.primaryGreen)
-                        .clipShape(Capsule()) // Makes the perfect pill shape
+                RemovalConfirmationPopup {
+                    isShowingRemovalConfirmation = false
                 }
+                .padding(.horizontal, 70)
             }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 24)
-            .background(Color.white)
-            // This pushes the white background all the way through the iPad's bottom safe area
-            .ignoresSafeArea(edges: .bottom)
         }
-        // Ensure the background behind the scroll view matches the grey from your right-side ZStack
-        .background(Color.tertiaryGrey)
     }
     
 }
+
+private struct RemovalConfirmationPopup: View {
+    @State private var cameraManager = FrontCameraPreviewManager()
+    let onCancel: () -> Void
+    
+    var body: some View {
+        VStack(spacing: 22) {
+            Text("You're about to remove an item from your cart.\nAre you sure you want to continue?")
+                .font(.title.weight(.bold))
+                .foregroundColor(.primaryGreen)
+                .multilineTextAlignment(.center)
+                .padding(.top, 12)
+            
+            CameraPreview(session: cameraManager.session)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: 560)
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .onAppear {
+                    cameraManager.start()
+                }
+                .onDisappear {
+                    cameraManager.stop()
+                }
+            
+            Text("Please scan to confirm its removal")
+                .font(.title3)
+                .foregroundColor(.text)
+            
+            HStack(spacing: 18) {
+                Rectangle()
+                    .fill(Color.gray.opacity(0.35))
+                    .frame(height: 1)
+                
+                Text("or")
+                    .font(.title3)
+                    .foregroundColor(.gray.opacity(0.7))
+                
+                Rectangle()
+                    .fill(Color.gray.opacity(0.35))
+                    .frame(height: 1)
+            }
+            
+            Button(action: onCancel) {
+                Text("Cancel")
+                    .font(.title3.weight(.semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+                    .background(Color.primaryGreen)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(44)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+private final class FrontCameraPreviewManager {
+    let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "FrontCameraPreviewManager.sessionQueue")
+    private var isConfigured = false
+    
+    func start() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configureIfNeeded()
+            sessionQueue.async { [session] in
+                if !session.isRunning {
+                    session.startRunning()
+                }
+            }
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] isGranted in
+                if isGranted {
+                    self?.start()
+                }
+            }
+        default:
+            break
+        }
+    }
+    
+    func stop() {
+        sessionQueue.async { [session] in
+            if session.isRunning {
+                session.stopRunning()
+            }
+        }
+    }
+    
+    private func configureIfNeeded() {
+        sessionQueue.async { [session] in
+            guard !self.isConfigured else { return }
+            
+            session.beginConfiguration()
+            session.sessionPreset = .medium
+            defer {
+                session.commitConfiguration()
+                self.isConfigured = true
+            }
+            
+            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
+                  let input = try? AVCaptureDeviceInput(device: camera),
+                  session.canAddInput(input) else {
+                return
+            }
+            
+            session.addInput(input)
+        }
+    }
+}
+
 #Preview {
-    // 1. Set up a temporary database just for the Canvas
+    //TEMP DATABASE FOR CANVAS
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try! ModelContainer(for: GroceryItem.self, configurations: config)
     
-    // 2. (Optional but recommended) Create some fake data so your list isn't empty!
-    // Make sure the property names match your actual GroceryItem model
     let dummyItem1 = GroceryItem(name: "Indomilk UHT Full Cream 850ml", price: 20000.00)
-    let dummyItem2 = GroceryItem(name: "Indomie Goreng Ori", price: 3600.00)
+    let dummyItem2 = GroceryItem(name: "Indomie Goreng Ori", price: 3600.00, quantity: 5)
     let dummyItem3 = GroceryItem(name: "La Fonte Spaghetti 100gr", price: 20000.00)
     
     container.mainContext.insert(dummyItem1)
     container.mainContext.insert(dummyItem2)
     container.mainContext.insert(dummyItem3)
-    
-    
-    // 3. Return the view attached to the temporary container
+ 
     return CartListView()
         .modelContainer(container)
 }

@@ -53,6 +53,7 @@ class CartManager: ObservableObject {
     
     //front cam
     func registerScan(barcode: String) -> VerifyItemResult {
+        print("registerscan barcode: \(barcode)")
         guard let context = modelContext else {
             print("CARTMANAGER ERROR: modelContext is nil!")
             return .missingContext
@@ -83,30 +84,49 @@ class CartManager: ObservableObject {
         let aiLabel = detectedItemName.lowercased()
         
         if let expectedCount = expectedItems[aiLabel], expectedCount > 0 {
-            expectedItems[aiLabel] = expectedCount - 1
-            verifiedCart[aiLabel, default: 0] += 1
             
-            print("Verified: '\(aiLabel)' entered the cart. Remaining expected: \(expectedItems[aiLabel]!)")
-            
-            let descriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.aiLabel == aiLabel })
-            if let product = try? context.fetch(descriptor).first {
-                let newItem = GroceryItem(name: product.name, price: product.price, quantity: 1)
-                context.insert(newItem)
-                try? context.save()
+            DispatchQueue.main.async {
+                self.expectedItems[aiLabel] = expectedCount - 1
+                self.verifiedCart[aiLabel, default: 0] += 1
+                
+                print("Verified: '\(aiLabel)' entered the cart. Remaining expected: \(self.expectedItems[aiLabel]!)")
+                
+                let productDescriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.aiLabel == aiLabel })
+                do {
+                    if let product = try context.fetch(productDescriptor).first {
+                        let itemName = product.name
+                        let cartItemDescriptor = FetchDescriptor<GroceryItem>(predicate: #Predicate { $0.name == itemName })
+                        
+                        if let existingItem = try context.fetch(cartItemDescriptor).first {
+                            existingItem.quantity += 1
+                        } else {
+                            let newItem = GroceryItem(name: product.name, price: product.price, quantity: 1)
+                            context.insert(newItem)
+                        }
+                        
+                        try context.save()
+                        print("CARTMANAGER SUCCESS: Added verified item '\(product.name)' to cart UI.")
+                    } else {
+                        print("CARTMANAGER WARNING: Verified AI label '\(aiLabel)' has no matching product definition.")
+                    }
+                } catch {
+                    print("CARTMANAGER ERROR: Failed to add verified item to cart UI: \(error)")
+                }
+                
+                if self.expectedItems[aiLabel] == 0 {
+                    self.expectedItems.removeValue(forKey: aiLabel)
+                }
+                
+                self.verificationSuccess = true
+                self.updateRecommendations()
             }
-            
-            if expectedItems[aiLabel] == 0 {
-                expectedItems.removeValue(forKey: aiLabel)
-            }
-            
-            verificationSuccess = true
-            
-            updateRecommendations()
             
         } else {
-            print("ALERT: Unverified item '\(aiLabel)' entered the cart!")
-            alertMessage = "Unverified item detected in cart: \(aiLabel)"
-            showTheftAlert = true
+            DispatchQueue.main.async {
+                print("ALERT: Unverified item '\(aiLabel)' entered the cart!")
+                self.alertMessage = "Unverified item detected in cart: \(aiLabel)"
+                self.showTheftAlert = true
+            }
         }
     }
     

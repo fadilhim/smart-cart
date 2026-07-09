@@ -9,8 +9,8 @@
 /* Begin PBXBuildFile section */
 		03CE85912FFB9F910065C42A /* Asset.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03CE85902FFB9F910065C42A /* Asset.xcassets */; };
 		03CE85922FFB9F910065C42A /* Asset.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03CE85902FFB9F910065C42A /* Asset.xcassets */; };
-		2735E36B2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */; };
-		2735E36C2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */; };
+		03CE87072FFF849C0065C42A /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 03CE87062FFF849C0065C42A /* Localizable.xcstrings */; };
+		03CE87082FFF849C0065C42A /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 03CE87062FFF849C0065C42A /* Localizable.xcstrings */; };
 		2735E36E2FFC898000C56D96 /* Receipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2735E36D2FFC897C00C56D96 /* Receipt.swift */; };
 		2735E36F2FFC898000C56D96 /* Receipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2735E36D2FFC897C00C56D96 /* Receipt.swift */; };
 		2735E6F02FFE0BFB00C56D96 /* ShoppingListItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2735E6EF2FFE0BF500C56D96 /* ShoppingListItem.swift */; };
@@ -27,7 +27,7 @@
 
 /* Begin PBXFileReference section */
 		03CE85902FFB9F910065C42A /* Asset.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Asset.xcassets; sourceTree = "<group>"; };
-		2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		03CE87062FFF849C0065C42A /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		2735E36D2FFC897C00C56D96 /* Receipt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Receipt.swift; sourceTree = "<group>"; };
 		2735E6EF2FFE0BF500C56D96 /* ShoppingListItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoppingListItem.swift; sourceTree = "<group>"; };
 		2735E7AA2FFE82BF00C56D96 /* ShoppingListItemDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoppingListItemDTO.swift; sourceTree = "<group>"; };
@@ -110,8 +110,8 @@
 				27B072A32FF4F84400C20248 /* CartMessage.swift */,
 				27B072A42FF4F84400C20248 /* GroceryItem.swift */,
 				27DBB0DA2FFBD85F009A3ACA /* KikiAssets.xcassets */,
-				2735E36A2FFC7E5000C56D96 /* Localizable.xcstrings */,
 				03CE85902FFB9F910065C42A /* Asset.xcassets */,
+				03CE87062FFF849C0065C42A /* Localizable.xcstrings */,
 			);
 			path = SharedLogic;
 			sourceTree = "<group>";
@@ -208,7 +208,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				27DBB0DB2FFBD85F009A3ACA /* KikiAssets.xcassets in Resources */,
-				2735E36C2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */,
+				03CE87072FFF849C0065C42A /* Localizable.xcstrings in Resources */,
 				03CE85912FFB9F910065C42A /* Asset.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -218,7 +218,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				27DBB0DC2FFBD85F009A3ACA /* KikiAssets.xcassets in Resources */,
-				2735E36B2FFC7E5000C56D96 /* Localizable.xcstrings in Resources */,
+				03CE87082FFF849C0065C42A /* Localizable.xcstrings in Resources */,
 				03CE85922FFB9F910065C42A /* Asset.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -383,7 +383,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 7RYX4867C4;
+				DEVELOPMENT_TEAM = 76W3H4L658;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "CH4-IOT-CART/Info.plist";
@@ -420,7 +420,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 7RYX4867C4;
+				DEVELOPMENT_TEAM = 76W3H4L658;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "CH4-IOT-CART/Info.plist";
@@ -457,7 +457,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = FU5VGV69RV;
+				DEVELOPMENT_TEAM = 76W3H4L658;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "cart-device-Info.plist";
@@ -473,7 +473,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.binb.cart-device.jyj";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.binb.cart-device";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -492,7 +492,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = FU5VGV69RV;
+				DEVELOPMENT_TEAM = 76W3H4L658;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "cart-device-Info.plist";
@@ -508,7 +508,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.binb.cart-device.jyj";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.binb.cart-device";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
