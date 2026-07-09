@@ -21,7 +21,7 @@ struct HomeScreen: View {
     @StateObject private var cartManager = CartManager()
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
-    @State private var scanMessage = "Scan item barcode"
+    @State private var scanMessage = "Scan the item barcode"
     
     var body: some View {
         NavigationStack {
@@ -48,7 +48,7 @@ struct HomeScreen: View {
 
             scannedCode = ""
             scanPhase = .scanningBarcode
-            scanMessage = "Item verified. Scan next item."
+            scanMessage = "Item verified. Scan the next item."
 
             cartManager.verificationSuccess = false
         }
@@ -83,8 +83,10 @@ struct HomeScreen: View {
                 .frame(maxWidth: 368, maxHeight: 368)
                 .padding(.bottom, 20)
             
-            Text("Move the barcode closer!")
+            Text(scanMessage)
                 .font(.body)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
                 .padding(.bottom, 20)
             
             Spacer()
@@ -207,7 +209,7 @@ struct HomeScreen: View {
 
         switch result {
         case .matched(let product):
-            scanMessage = "\(product.name) added"
+            scanMessage = "Now place \(product.name) in the cart"
             scanPhase = .validatingItem
 
             productDetector.cartManager = cartManager
