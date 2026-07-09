@@ -25,7 +25,7 @@ struct ShoppingListView: View {
 
     var body: some View {
         ZStack {
-            Color.gray.opacity(0.9).ignoresSafeArea()
+            Color.tertiaryGrey.ignoresSafeArea()
             
             Image(.wavePattern2)
                 .resizable()
@@ -33,55 +33,75 @@ struct ShoppingListView: View {
                 .ignoresSafeArea()
 
             GeometryReader { geometry in
-                VStack {
-                    ShoppingHeaderView(onClose: {})
+                HStack(alignment: .top) {
+                    ShoppingSidebar(
+                        selectedFilter: $selectedFilter,
+                        allCount: items.count,
+                        remainingCount: items.filter {
+                            !$0.isCollected
+                        }.count,
+                        collectedCount: items
+                            .filter { $0.isCollected }.count
+                    )
+                    .frame(
+                        width: geometry.size.width * 0.2,
+                        height: geometry.size.height
+                    )
 
-                    HStack(alignment: .top) {
-                        ShoppingSidebar(
-                            selectedFilter: $selectedFilter,
-                            allCount: items.count,
-                            remainingCount: items.filter {
-                                !$0.isCollected
-                            }.count,
-                            collectedCount: items
-                                .filter { $0.isCollected }.count
-                        )
-                        .frame(
-                            width: geometry.size.width * 0.2,
-                            height: geometry.size.height
-                        )
-
-                        ChecklistView(
-                            items: $items,
-                            selectedFilter: $selectedFilter
-                        )
-                        .padding()
-                        .frame(
-                            width: geometry.size.width * 0.8,
-                            height: geometry.size.height * 0.7
-                        )
-                        .background(.white)
-                        //                        .padding(.trailing, 200)
-                        //                        .clipShape(.capsule, 12)
-                    }
+                    ChecklistView(
+                        items: $items,
+                        selectedFilter: $selectedFilter,
+                        addable: false
+                    )
+                    .padding()
+                    .background(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
-                .padding(38)
+                .padding(.horizontal)
             }
-            // FIXME: findout why this won't work
             .toolbar {
-                ToolbarItem(placement: .navigation) {
-
-                }
-
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("EasyCart")
+                    HStack(spacing: 0) {
+                        Text("easy")
+                            .font(.headline.bold())
+                            .foregroundStyle(Color.green)
+
+                        Text("cart")
+                            .font(.headline.bold())
+                            .foregroundStyle(Color.orange)
+                    }
+                    .fixedSize()
+                }
+                .sharedBackgroundVisibility(.hidden)
+                
+//                ToolbarItem(placement: .topBarLeading) {
+//                    Image("easycart-logo")
+//                        .resizable()
+//                        .scaledToFit()
+//                        .frame(height: 24)
+//                }
+
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 4) {
+                        Text("My Shopping List")
+                            .font(.title.bold())
+                            .foregroundStyle(.primaryGreen)
+
+                        Text("See what's left on your shopping list")
+                            .font(.subheadline)
+                            .foregroundStyle(.black.opacity(0.8))
+                    }
                 }
 
-                ToolbarItem(placement: .largeTitle) {
-                    VStack {
-                        Text("My Shopping List")
-                        Text("See what's left on your shopping list")
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        // close action
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(.black)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -89,7 +109,9 @@ struct ShoppingListView: View {
 }
 
 #Preview {
-    ShoppingListView()
+    NavigationStack {
+        ShoppingListView()
+    }
 }
 
 struct ShoppingHeaderView: View {
@@ -144,6 +166,8 @@ struct ChecklistView: View {
     @Binding var items: [ShoppingItem]
     @Binding var selectedFilter: ShoppingFilter
     @State private var newItemName = ""
+    
+    var addable: Bool
 
     private var visibleItems: [ShoppingItem] {
         switch selectedFilter {
@@ -169,21 +193,25 @@ struct ChecklistView: View {
                         ChecklistRow(item: $items[index])
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
                     }
                 }
                 .onDelete(perform: deleteItems)
 
-                HStack(spacing: 12) {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.primaryGreen)
+                if addable {
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 22))
+                            .foregroundStyle(.primaryGreen)
 
-                    TextField("Add new shopping item...", text: $newItemName)
-                        .textFieldStyle(.plain)
-                        .onSubmit(addItem)
+                        TextField("Add new shopping item...", text: $newItemName)
+                            .textFieldStyle(.plain)
+                            .onSubmit(addItem)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -213,11 +241,11 @@ struct ChecklistRow: View {
         Button {
             item.isCollected.toggle()
         } label: {
-            HStack(spacing: 12) {
+            HStack {
                 Image(
                     systemName: item.isCollected ? "checkmark.circle.fill" : "circle"
                 )
-                .font(.caption)
+                .font(.title)
                 .foregroundStyle(item.isCollected ? .orange : .gray)
 
                 Text(item.name)
@@ -267,6 +295,8 @@ struct ShoppingSidebar: View {
             }
 
             Spacer()
+            
+            
         }
     }
 }
@@ -295,7 +325,7 @@ struct FilterButton: View {
             .padding(.vertical, 14)
             .background(
                 Capsule()
-                    .fill(isSelected ? Color.primaryGreen : Color.clear)
+                    .fill(isSelected ? Color.primaryGreen : Color.white)
             )
             .overlay {
                 Capsule()
