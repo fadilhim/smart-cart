@@ -227,7 +227,9 @@ private struct OrderSummaryCard: View {
             }
             .padding(.top, 2)
 
-            Button(action: {}) {
+            NavigationLink {
+                CashierAssignmentView()
+            } label: {
                 Text("Proceed to Cashier")
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(.white)
