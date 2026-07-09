@@ -10,23 +10,22 @@ import SwiftData
 
 @main
 struct CH4_IOT_CARTApp: App {
-    @StateObject private var authModel = AuthModel()
-    let container: ModelContainer
-
-    init() {
-        do {
-            container = try ModelContainer(for: GroceryItem.self, ShoppingListItem.self, Receipt.self)
-        } catch {
-            fatalError("Failed to initialize SwiftData container")
-        }
-    }
+//    let container: ModelContainer
+//
+//    init() {
+//        do {
+//            container = try ModelContainer(for: GroceryItem.self)
+//        } catch {
+//            fatalError("Failed to initialize SwiftData container")
+//        }
+//    }
 
     var body: some Scene {
         WindowGroup {
-            ContentView(modelContext: container.mainContext)
-                .environmentObject(authModel)
-                .modelContainer(container)
-                .preferredColorScheme(.light)
+//            ContentView(modelContext: container.mainContext)
+//                .modelContainer(container)
+            
+            ContentView()
         }
     }
 }

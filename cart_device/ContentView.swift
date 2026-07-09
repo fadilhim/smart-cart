@@ -12,7 +12,6 @@ import SwiftUI
 import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
     @StateObject private var connectionManager = CartServer()
     
     var body: some View {
@@ -24,9 +23,6 @@ struct ContentView: View {
                 QRCodeScreen()
                     .environmentObject(connectionManager)
             }
-        }
-        .onAppear {
-            connectionManager.modelContext = modelContext
         }
     }
 }

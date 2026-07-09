@@ -70,15 +70,16 @@ struct HomeScreen: View {
                                             .background(.ultraThinMaterial)
                                             .clipShape(Circle())
                                     }
-                            NavigationLink(destination: ShoppingListTestView()) {
-                                                            Image(systemName: "checklist")
-                                                                .font(.system(size: 20, weight: .semibold))
-                                                                .foregroundColor(.text)
-                                                                .frame(width: 48, height: 48)
-                                                                .background(.ultraThinMaterial)
-                                                                .clipShape(Circle())
-                                                        }
-                                                        .buttonStyle(.plain)
+                            Button(action: {
+                                    print("List tapped")
+                                }) {
+                                    Image(systemName: "checklist")
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundColor(.text)
+                                        .frame(width: 48, height: 48)
+                                        .background(.ultraThinMaterial)
+                                        .clipShape(Circle())
+                                }
                             
                             }
                         .padding(.bottom, 10)

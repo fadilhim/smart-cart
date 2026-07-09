@@ -9,18 +9,13 @@ import SwiftUI
 import Network
 import Foundation
 import Combine
-import SwiftData
 
 class CartServer: ObservableObject {
     @Published var isConnected: Bool = false
     @Published var isGuestMode: Bool = false
     var listener: NWListener?
     
-    var modelContext: ModelContext?
-    
     private var activeConnections: [UUID: NWConnection] = [:]
-    
-    private var receiveBuffers: [UUID: Data] = [:]
     
     let cartID: String
 
@@ -37,15 +32,8 @@ class CartServer: ObservableObject {
     }
     
     func startListener() {
-        listener?.cancel()
-        
         let params = NWParameters.tcp
         params.includePeerToPeer = true
-        
-        let tcpOptions = NWProtocolTCP.Options()
-        tcpOptions.enableKeepalive = true
-        tcpOptions.keepaliveIdle = 2
-        params.defaultProtocolStack.transportProtocol = tcpOptions
         
         let service = NWListener.Service(name: "Cart-\(cartID)", type: "_smartcart._tcp")
         listener = try? NWListener(using: params)
@@ -68,20 +56,15 @@ class CartServer: ObservableObject {
                     self?.activeConnections[id] = connection
                     let helloData = "READY".data(using: .utf8)!
                     connection.send(content: helloData, completion: .contentProcessed({ _ in }))
-                    self?.updateConnectionState()
                     self?.isConnected = true
                     self?.isGuestMode = false
-                    
-                    self?.receiveLoop(for: id, connection: connection)
                 case .failed(let error):
                     print("Connection failed: \(error)")
                     self?.activeConnections.removeValue(forKey: id)
                     self?.isConnected = !(self?.activeConnections.isEmpty ?? true)
-                    self?.updateConnectionState()
                 case .cancelled:
                     self?.activeConnections.removeValue(forKey: id)
                     self?.isConnected = !(self?.activeConnections.isEmpty ?? true)
-                    self?.updateConnectionState()
                 default:
                     break
                 }
@@ -90,86 +73,8 @@ class CartServer: ObservableObject {
         connection.start(queue: .main)
     }
     
-    private func receiveLoop(for id: UUID, connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, context, isComplete, error in
-            DispatchQueue.main.async {
-                if let data = data, !data.isEmpty {
-                    // 1. Append incoming data to the buffer
-                    if self?.receiveBuffers[id] == nil { self?.receiveBuffers[id] = Data() }
-                    self?.receiveBuffers[id]?.append(data)
-                    
-                    let buffer = self?.receiveBuffers[id] ?? Data()
-                    let bufferString = String(data: buffer, encoding: .utf8) ?? ""
-                    
-                    // 2. Split the stream by newline to get complete messages
-                    let components = bufferString.components(separatedBy: "\n")
-                    
-                    // If the stream doesn't end with a newline, the last chunk is incomplete.
-                    // We save it for the next packet.
-                    var incompleteData = ""
-                    if !bufferString.hasSuffix("\n") {
-                        incompleteData = components.last ?? ""
-                    }
-                    
-                    let completeComponents = bufferString.hasSuffix("\n") ? components : components.dropLast()
-                    
-                    // 3. Process each complete message
-                    for component in completeComponents {
-                        if component == "DISCONNECT" {
-                            print("📩 Received disconnect command from phone. Dropping connection.")
-                            self?.receiveBuffers.removeValue(forKey: id)
-                            self?.activeConnections.removeValue(forKey: id)
-                            self?.updateConnectionState()
-                            connection.cancel()
-                            return // Exit the loop entirely
-                        }
-                        else if !component.isEmpty {
-                            if let jsonData = component.data(using: .utf8),
-                               let items = try? JSONDecoder().decode([ShoppingListItemDTO].self, from: jsonData) {
-                                print("🛒 Received \(items.count) shopping list items!")
-                                for dto in items {
-                                    let newItem = ShoppingListItem(name: dto.name, createdAt: dto.createdAt, isCollected: dto.isCollected)
-                                    self?.modelContext?.insert(newItem)
-                                }
-                                try? self?.modelContext?.save()
-                            }
-                        }
-                    }
-                    
-                    // 4. Update the buffer with only the incomplete data
-                    if let incompleteDataBytes = incompleteData.data(using: .utf8) {
-                        self?.receiveBuffers[id] = incompleteDataBytes
-                    } else {
-                        self?.receiveBuffers.removeValue(forKey: id)
-                    }
-                }
-                
-                if isComplete {
-                    print("Phone disconnected cleanly.")
-                    connection.cancel()
-                    self?.activeConnections.removeValue(forKey: id)
-                    self?.updateConnectionState()
-                } else if let error = error {
-                    print("Receive error: \(error)")
-                    connection.cancel()
-                    self?.activeConnections.removeValue(forKey: id)
-                    self?.updateConnectionState()
-                } else {
-                    self?.receiveLoop(for: id, connection: connection)
-                }
-            }
-        }
-    }
-    
     private func updateConnectionState() {
-        let wasConnected = isConnected
         isConnected = !activeConnections.isEmpty
-        
-        print("updateConnectionState: wasConnected=\(wasConnected), isConnected=\(isConnected), activeConnections=\(activeConnections.count)")
-        
-        if wasConnected && !isConnected {
-            clearShoppingList()
-        }
     }
     
     func enterGuestMode() {
@@ -184,8 +89,6 @@ class CartServer: ObservableObject {
         isConnected = false
         isGuestMode = false
         startListener()
-        
-        updateConnectionState()
     }
     
     private func stopListener() {
@@ -204,27 +107,6 @@ class CartServer: ObservableObject {
                     print("Send error: \(error)")
                 }
             }))
-        }
-    }
-    
-    func clearShoppingList() {
-        print("clearShoppingList() was called!")
-        guard let context = modelContext else {
-            print("No model context available to clear list.")
-            return
-        }
-        
-        do {
-            let descriptor = FetchDescriptor<ShoppingListItem>()
-            let items = try context.fetch(descriptor)
-            
-            for item in items {
-                context.delete(item)
-            }
-            try context.save()
-            print("Shopping list cleared on tablet.")
-        } catch {
-            print("Failed to clear shopping list: \(error)")
         }
     }
 }
