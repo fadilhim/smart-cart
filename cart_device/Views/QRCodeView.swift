@@ -18,7 +18,7 @@ struct QRCodeView: View {
             Image(uiImage: qrImage)
                 .interpolation(.none)
                 .resizable()
-                .frame(width: 250, height: 250)
+                .frame(width: 400, height: 400)
         }
     }
 
