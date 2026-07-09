@@ -1,0 +1,15 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "$%.2f" : {
+
+    },
+    "Connected Cart" : {
+
+    },
+    "Scan the Cart QR Code" : {
+
+    }
+  },
+  "version" : "1.2"
+}
