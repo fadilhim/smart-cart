@@ -124,6 +124,7 @@ struct ShoppingListRev: View {
                 isTextFieldFocused = true
             }
             
+            companion.sendShoppingList()
             print("success add item")
         } catch {
             print("Error saving item: \(error)")
@@ -134,6 +135,7 @@ struct ShoppingListRev: View {
         modelContext.delete(item)
         do {
             try modelContext.save()
+            companion.sendShoppingList()
         } catch {
             print("Error removing item: \(error)")
         }
@@ -143,6 +145,7 @@ struct ShoppingListRev: View {
         items.forEach { modelContext.delete($0) }
         do {
             try modelContext.save()
+            companion.sendShoppingList()
         } catch {
             print("Error clearing list: \(error)")
         }

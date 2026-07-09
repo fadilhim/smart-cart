@@ -29,10 +29,10 @@ struct QRCodeScreen: View {
                 HStack {
                     HStack(spacing: 4) {
                         Text("easy")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(.system(.title2, design: .rounded).weight(.bold))
                             .foregroundColor(.white)
                         Text("cart")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(.system(.title2, design: .rounded).weight(.bold))
                             .foregroundColor(.orange)
                     }
                     Spacer()
@@ -46,13 +46,13 @@ struct QRCodeScreen: View {
                 VStack(spacing: 30) {
                     //title
                     Text("title.welcome")
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+                    .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
                     
                     //subtitle
                     Text("Scan barcode here to connect your phone")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.headline.weight(.medium))
                     .foregroundColor(.white.opacity(0.8))
                     .multilineTextAlignment(.center)
                     
@@ -64,7 +64,7 @@ struct QRCodeScreen: View {
                     
                     //text or
                     Text("or")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.body.weight(.medium))
                         .foregroundColor(.white.opacity(0.7))
                     
                     //guest button
@@ -72,7 +72,7 @@ struct QRCodeScreen: View {
                         showGuestConfirmation = true
                     }) {
                         Text("Continue as Guest")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.headline.weight(.semibold))
                             .foregroundColor(.white)
                             .frame(width: 280, height: 50)
                             .background(

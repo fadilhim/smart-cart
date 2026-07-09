@@ -38,14 +38,25 @@ final class ProductDefinition {
 @MainActor
 class DataService {
     static func seedDatabase(context: ModelContext) {
-        let descriptor = FetchDescriptor<ProductDefinition>()
-
-        if (try? context.fetchCount(descriptor)) == 0 {
-            let products = [
+        do {
+            // 1. FETCH AND DELETE EXISTING DATA
+            let descriptor = FetchDescriptor<ProductDefinition>()
+            let existingProducts = try context.fetch(descriptor)
+            
+            for product in existingProducts {
+                context.delete(product)
+            }
+            
+            // Save the context after deleting
+            try context.save()
+            print("Successfully erased \(existingProducts.count) old items.")
+            
+            // 2. RESEED WITH FRESH DATA
+            let newProducts = [
                 ProductDefinition(
-                    barcode: "11234",
-                    name: "Why We Sleep by ",
-                    aiLabel: "book",
+                    barcode: "9780141983769",
+                    name: "Why We Sleep", // fixed trailing space
+                    aiLabel: "WhyWeSleepBook1",
                     price: 230900
                 ),
                 ProductDefinition(
@@ -67,14 +78,19 @@ class DataService {
                     price: 8000,
                     promoBuyQuantity: 3,
                     promoDiscountPercent: 10
-                ),
+                )
             ]
 
-            for product in products {
+            for product in newProducts {
                 context.insert(product)
             }
-            try? context.save()
-            print("Database seeded with \(products.count) items.")
+            
+            // Save the new items
+            try context.save()
+            print("Database re-seeded with \(newProducts.count) fresh items.")
+            
+        } catch {
+            print("Failed to reset and seed database: \(error.localizedDescription)")
         }
     }
 }
