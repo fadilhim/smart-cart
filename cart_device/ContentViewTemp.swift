@@ -97,12 +97,13 @@ struct ContentViewTemp: View {
         //onchange barcode scan
         .onChange(of: scannedCode) { oldValue, newValue in
             if !newValue.isEmpty {
-                let isValid = cartManager.registerScan(barcode: newValue)
-                if isValid {
+                let result = cartManager.registerScan(barcode: newValue)
+                switch result {
+                case .matched:
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         isScanningBarcode = false // Switch to rear camera
                     }
-                } else {
+                default:
                     showInvalidAlert = true
                 }
                 scannedCode = ""
