@@ -33,14 +33,37 @@ struct CartListView: View {
         return Int(((originalTotal - discountedTotal) / originalTotal * 100).rounded())
     }
     
+    private func promoRequiredQuantity(for item: GroceryItem) -> Int? {
+        if item.name == "OneMed Duckbill Mask" { return 2 }
+        if item.name == "Indomie Goreng Ori" { return 5 }
+        return nil
+    }
+    
+    private func promoDiscountPercent(for item: GroceryItem) -> Int? {
+        if item.name == "OneMed Duckbill Mask" { return 5 }
+        if item.name == "Indomie Goreng Ori" { return 17 }
+        return nil
+    }
+    
+    private func isPromotionalItem(_ item: GroceryItem) -> Bool {
+        promoRequiredQuantity(for: item) != nil && promoDiscountPercent(for: item) != nil
+    }
+    
     private func isDiscountApplied(for item: GroceryItem) -> Bool {
-        item.name == "Indomie Goreng Ori" && item.quantity >= 5
+        guard let requiredQuantity = promoRequiredQuantity(for: item) else { return false }
+        return item.quantity >= requiredQuantity
+    }
+    
+    private func remainingQuantityForDiscount(for item: GroceryItem) -> Int {
+        guard let requiredQuantity = promoRequiredQuantity(for: item) else { return 0 }
+        return max(requiredQuantity - item.quantity, 0)
     }
     
     private func finalPrice(for item: GroceryItem) -> Double {
         let originalPrice = item.price * Double(item.quantity)
-        guard isDiscountApplied(for: item) else { return originalPrice }
-        return (originalPrice * 0.83 / 1000).rounded() * 1000
+        guard isDiscountApplied(for: item), let discountPercent = promoDiscountPercent(for: item) else { return originalPrice }
+        let multiplier = 1 - (Double(discountPercent) / 100)
+        return (originalPrice * multiplier / 1000).rounded() * 1000
     }
     
     private func formattedRupiah(_ amount: Double) -> String {
@@ -121,9 +144,9 @@ struct CartListView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(items) { item in
-                            let isDiscounted = item.name == "Indomie Goreng Ori"
+                            let isPromotional = isPromotionalItem(item)
                             let discountIsApplied = isDiscountApplied(for: item)
-                            let shouldShowDiscountBanner = isDiscounted && !discountIsApplied
+                            let shouldShowDiscountBanner = isPromotional && !discountIsApplied
                             let isSuggestedProduct = item.name == "La Fonte Spaghetti 100gr"
                             let hasPromotion = shouldShowDiscountBanner || isSuggestedProduct
                             
@@ -188,7 +211,7 @@ struct CartListView: View {
                                                     .foregroundColor(.gray)
                                                     .strikethrough(true, color: .gray)
                                                 
-                                                Text("17%")
+                                                Text("\(promoDiscountPercent(for: item) ?? 0)%")
                                                     .font(.caption.weight(.bold))
                                                     .foregroundColor(.accent)
                                                     .padding(.horizontal, 6)
@@ -217,7 +240,7 @@ struct CartListView: View {
                                 )
                                 
                                 if shouldShowDiscountBanner {
-                                    Text("Buy 4 more, get 17% off")
+                                    Text("Buy \(remainingQuantityForDiscount(for: item)) more, get \(promoDiscountPercent(for: item) ?? 0)% off")
                                         .font(.body.weight(.bold))
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -468,7 +491,7 @@ private struct RemovalConfirmationPopup: View {
     let container = try! ModelContainer(for: GroceryItem.self, ProductDefinition.self, configurations: config)
     
     let dummyItem1 = GroceryItem(name: "Indomilk UHT Full Cream 850ml", price: 20000.00)
-    let dummyItem2 = GroceryItem(name: "Indomie Goreng Ori", price: 3600.00, quantity: 5)
+    let dummyItem2 = GroceryItem(name: "OneMed Duckbill Mask", price: 54300.00, quantity: 2)
     let dummyItem3 = GroceryItem(name: "La Fonte Spaghetti 100gr", price: 20000.00)
     
     container.mainContext.insert(dummyItem1)

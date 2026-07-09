@@ -285,8 +285,9 @@ private struct PaymentItem: Identifiable {
     }
 
     var lineTotal: Double {
-        guard isDiscounted else { return originalLineTotal }
-        return (originalLineTotal * 0.83 / 1000).rounded() * 1000
+        guard isDiscounted, let discountPercent else { return originalLineTotal }
+        let multiplier = 1 - (Double(discountPercent) / 100)
+        return (originalLineTotal * multiplier / 1000).rounded() * 1000
     }
 
     var discountAmount: Double {
@@ -294,17 +295,30 @@ private struct PaymentItem: Identifiable {
     }
 
     var isDiscounted: Bool {
-        name == "Indomie Goreng Ori" && quantity >= 5
+        guard let requiredQuantity else { return false }
+        return quantity >= requiredQuantity
     }
 
     var discountLabel: String {
-        guard isDiscounted else { return "" }
-        return "17%"
+        guard let discountPercent else { return "" }
+        return "\(discountPercent)%"
+    }
+
+    private var requiredQuantity: Int? {
+        if name == "OneMed Duckbill Mask" { return 2 }
+        if name == "Indomie Goreng Ori" { return 5 }
+        return nil
+    }
+
+    private var discountPercent: Int? {
+        if name == "OneMed Duckbill Mask" { return 5 }
+        if name == "Indomie Goreng Ori" { return 17 }
+        return nil
     }
 
     static let sampleItems = [
         PaymentItem(name: "Indomilk UHT Full Cream 850ml", shortName: "Milk", quantity: 1, unitPrice: 20_000, thumbnailStyle: .milk),
-        PaymentItem(name: "Indomie Goreng Ori", shortName: "Mie", quantity: 5, unitPrice: 3_600, thumbnailStyle: .noodle),
+        PaymentItem(name: "OneMed Duckbill Mask", shortName: "Mask", quantity: 2, unitPrice: 54_300, thumbnailStyle: .mask),
         PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood),
         PaymentItem(name: "La Fonte Spaghetti 100gr", shortName: "Pasta", quantity: 1, unitPrice: 20_000, thumbnailStyle: .pasta),
         PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood),
@@ -314,6 +328,7 @@ private struct PaymentItem: Identifiable {
     private static func shortName(for name: String) -> String {
         if name.contains("Indomilk") { return "Milk" }
         if name.contains("Indomie") { return "Mie" }
+        if name.contains("Duckbill Mask") { return "Mask" }
         if name.contains("Spaghetti") { return "Pasta" }
         if name.contains("Royal Canin") { return "Cat" }
         return String(name.prefix(8))
@@ -322,6 +337,7 @@ private struct PaymentItem: Identifiable {
     private static func thumbnailStyle(for name: String) -> ProductThumbnailStyle {
         if name.contains("Indomilk") { return .milk }
         if name.contains("Indomie") { return .noodle }
+        if name.contains("Duckbill Mask") { return .mask }
         if name.contains("Spaghetti") { return .pasta }
         if name.contains("Royal Canin") { return .petFood }
         return .generic
@@ -337,6 +353,7 @@ private struct ProductThumbnailStyle {
     static let noodle = ProductThumbnailStyle(background: .orange.opacity(0.16), accent: .red, symbol: "takeoutbag.and.cup.and.straw.fill")
     static let petFood = ProductThumbnailStyle(background: .white, accent: .brown, symbol: "pawprint.fill")
     static let pasta = ProductThumbnailStyle(background: .white, accent: .yellow, symbol: "fork.knife")
+    static let mask = ProductThumbnailStyle(background: .white, accent: .teal, symbol: "cross.case.fill")
     static let generic = ProductThumbnailStyle(background: .white, accent: .primaryGreen, symbol: "shippingbox.fill")
 }
 
