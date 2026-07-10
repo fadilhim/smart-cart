@@ -11,8 +11,6 @@ struct ReceiptListView: View {
     @Query(sort: \Receipt.transactionDate, order: .reverse) private var receipts: [Receipt]
     
     var body: some View {
-        // NOTE: If this view is already pushed from another screen that has a NavigationStack,
-        // you can remove this NavigationStack wrapper to avoid double navigation bars.
         NavigationStack {
             ZStack {
                 Color(red: 0.95, green: 0.97, blue: 0.95)
@@ -32,7 +30,6 @@ struct ReceiptListView: View {
         }
     }
     
-    // MARK: - Receipt List
     private var receiptList: some View {
         ScrollView {
             VStack(spacing: 12) {
@@ -59,7 +56,6 @@ struct ReceiptListView: View {
         }
     }
     
-    // MARK: - Empty State
     private var emptyStateView: some View {
         VStack(spacing: 12) {
             Image(systemName: "tray")
@@ -67,46 +63,53 @@ struct ReceiptListView: View {
                 .foregroundColor(.gray.opacity(0.5))
             
             Text("No receipts found")
-                .font(.system(size: 16, weight: .medium))
+                .font(.body.weight(.medium))
                 .foregroundColor(.gray)
         }
     }
 }
 
-// MARK: - Receipt Row View
 struct ReceiptRowView: View {
     let receipt: Receipt
     
     var body: some View {
-        VStack(alignment: .leading){
-            //date
-            Text(formatDate(receipt.transactionDate))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.gray)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "wallet.pass.fill")
+                    .font(.system(size: 20))
+                    .foregroundColor(.green)
+                    .frame(width: 40, height: 40)
+                    .background(Color.green.opacity(0.1))
+                    .cornerRadius(8)
+                
+                Spacer()
+                
+                Text(formatDate(receipt.transactionDate))
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(.gray)
+            }
             
-            //devider
             Rectangle()
                 .fill(Color.gray.opacity(0.2))
                 .frame(height: 1)
                 .padding(.vertical, 10)
             
-            //content
             HStack(spacing: 16) {
                 Image(systemName: "wallet.bifold.fill")
                     .font(.system(size: 22, weight: .medium))
                     .foregroundColor(.black)
                 
                 Text(formatCurrency(receipt.totalAmount))
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.title3.weight(.bold))
                     .foregroundColor(.black)
                 
                 Spacer()
                 
                 HStack(spacing: 4) {
                     Text("See details")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                 }
                 .foregroundColor(Color(red: 0.15, green: 0.45, blue: 0.25))
             }

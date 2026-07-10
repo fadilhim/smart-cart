@@ -24,6 +24,10 @@ struct ScannerView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
         // Do nothing - prevents multiple camera starts
     }
+    
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: Coordinator) {
+        coordinator.stopCamera()
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -98,6 +102,16 @@ struct ScannerView: UIViewControllerRepresentable {
             DispatchQueue.global(qos: .userInitiated).async {
                 session.startRunning()
                 print("Front camera session started successfully!")
+            }
+        }
+        
+        func stopCamera() {
+            guard let session else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                if session.isRunning {
+                    session.stopRunning()
+                    print("Front camera session stopped.")
+                }
             }
         }
 

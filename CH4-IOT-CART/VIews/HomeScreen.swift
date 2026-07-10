@@ -50,14 +50,6 @@ struct HomeScreen: View {
                                         .font(.body)
                                         .fontWeight(.bold)
                                         .foregroundColor(.black)
-//                                    Image(systemName: "cart.fill")
-//                                        .font(.body)
-//                                        .fontWeight(.bold)
-//                                        .foregroundColor(.black)
-//                                    Text("Start pairing with your cart")
-//                                        .font(.body)
-//                                        .fontWeight(.bold)
-//                                        .foregroundColor(.black)
                                 }
                                 
                                 if companion.isConnected {
@@ -99,8 +91,7 @@ struct HomeScreen: View {
                                         )
                                         .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
                                     }
-                                }else{
-                                    // Scan Button
+                                } else {
                                     Button(action: {
                                         navigateToScanner = true
                                     }) {
@@ -155,7 +146,6 @@ struct HomeScreen: View {
                 QRScannerView(companion: companion)
             }
         }
-        
     }
 }
 

@@ -2,6 +2,12 @@
     <img src="https://capsule-render.vercel.app/api?type=waving&height=300&color=gradient&text=AyoTeam&desc=Smart%20Cart%20Tech%20Report&descAlign=54&descAlignY=62"/>
 </p>
 
+## Project Overview
+
+**AyoTeam Smart Cart** is an IoT-based smart shopping cart prototype developed as part of the Apple Developer Academy @CH4 IoT project. The system uses Apple devices an iPad as the cart-side scanner and an iPhone as the companion device to create a peer-to-peer shopping experience. It leverages Apple's native frameworks such as **Network framework** for local device communication, **VisionKit** for barcode scanning, and **Core ML** for product detection, all without requiring a cloud backend. The goal is to explore how iOS ecosystems can be used to build practical IoT solutions using only available Apple hardware.
+
+---
+
 ## Contributors
 
 | Name | Role |
@@ -30,7 +36,7 @@ Our first candidates were:
 
 ## The Exploration Log 🔭
 
-Our exploration focused on finding how we could connect devices in an IoT-style system.
+Our exploration focused on finding how we could connect devices in an IoT-style system and what frameworks could be used to combine with.
 
 1. **Bluetooth exploration**
    - We tested the idea of using CoreBluetooth for devices communication.
@@ -63,24 +69,30 @@ Our exploration focused on finding how we could connect devices in an IoT-style 
 
 We decided to drop CoreBluetooth from the main implementation.
 
-The main reason was that using Bluetooth for our product detection idea would require extra hardware, such as RFID, to identify products placed inside the trolley. Since we only had Apple devices available, continuing with Bluetooth would make the prototype harder to complete without buying additional equipment.
+The main reason we dropped CoreBluetooth is that it requires the user always near the trolley. Since the behavior of shopping is not always near, Bluetooth was not a suitable solution for our current prototype.
 
 ### Dropped: NFC
 
-We also researched NFC, but did not actually implement it. We assumed NFC would create extra platform and account limitations, especially if the idea needed Apple Wallet-style NFC integration. That kind of use case requires special Apple approval/entitlements and may require registering as an organization or approved NFC provider. Because of this, NFC was not practical for our current prototype.
+We also dropped NFC from the main implementation.
 
-### Kept: Network framework and barcode scanning
+Base on our research ipad doesn't have build in NFC chip and let's say if we change the other device using iphone and we try to connect iphone trough iphone using NFC, it's also have their ouwn restriction from Apple because the behavior of NFC reader in iphone is reader to tag only.
 
-We kept the Network framework because it allowed the devices to communicate through peer-to-peer local networking. We also kept barcode scanning because it worked well with the pre-seed data we had prepared.
+### Kept: Network framework
+
+We finally choose Network for the connection.
+
+Because it allowed the devices to communicate through peer-to-peer local networking. Previously we can use multipeer framework but it's already deprecated in current ios version and merge the functionality into Network.
+
+### Kept: CoreML & Vision framework
+
+We kept this both because we need to use it for scanning the product barcode and validating the product that entring the trolly.
 
 ---
 
-## Real Limitations Hit 🌱
+## Limitations Hit 🌱
 
-- **Hardware limitation** — We did not have RFID or dedicated IoT hardware, so product detection had to be designed around Apple devices that were already available.
-- **NFC limitation** — NFC was not implemented because Apple Wallet-style NFC use cases require special Apple approval/entitlements, and we assumed that would be outside our current student prototype scope.
-- **Network complexity** — Peer-to-peer local networking required careful handling of pairing, discovery, and connection state.
-- **Mobile ML limitation** — Core ML models need to be lightweight for iPhone use. Larger models are not ideal, so FP16 models such as mobile-friendly ResNet50 or MobileNetV2 variants are better choices.
+- **Network** — To allow the device connect using network it's require both device in the same networks to be able to find device near the local network.
+- **ML limitation** — We need to train our product data one by one to ensure the model can validate our product, so in this project we only train several product.
 
 ---
 
@@ -90,7 +102,7 @@ Our original assumption was that iPhone-based IoT would mostly depend on Apple-o
 
 The final direction is to build the Smart Cart using Apple devices as the prototype hardware:
 
-- Use an **iPad as the cart-side device and barcode scanner**.
+- Use an **iPad as the cart-side device and barcode scanner from front camera**.
 - Use the **rear camera** to help detect whether the user puts the correct product into the trolley.
 - Use the **Network framework** for peer-to-peer communication between the cart device and the companion app.
 - Use **Vision/VisionKit** for barcode scanning and connecting scanned products to pre-seeded SKU data.

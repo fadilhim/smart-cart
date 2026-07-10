@@ -121,17 +121,36 @@ class CartServer: ObservableObject {
                             self?.activeConnections.removeValue(forKey: id)
                             self?.updateConnectionState()
                             connection.cancel()
-                            return // Exit the loop entirely
+                            return
+                        }
+                        else if component.hasPrefix("LANGUAGE:") {
+                            let langCode = String(component.dropFirst("LANGUAGE:".count))
+                            let selectedLanguage = langCode == "id" ? "Bahasa Indonesia" : "English"
+                            
+                            print("🌐 Received language preference from phone: \(selectedLanguage)")
+                            
+                            UserDefaults.standard.set(selectedLanguage, forKey: "appLanguage")
                         }
                         else if !component.isEmpty {
                             if let jsonData = component.data(using: .utf8),
-                               let items = try? JSONDecoder().decode([ShoppingListItemDTO].self, from: jsonData) {
+                               let items = try? JSONDecoder().decode([ShoppingListItemDTO].self, from: jsonData),
+                               let context = self?.modelContext {
                                 print("🛒 Received \(items.count) shopping list items!")
-                                for dto in items {
-                                    let newItem = ShoppingListItem(name: dto.name, createdAt: dto.createdAt, isCollected: dto.isCollected)
-                                    self?.modelContext?.insert(newItem)
+
+                                do {
+                                    let descriptor = FetchDescriptor<ShoppingListItem>()
+                                    let existingItems = try context.fetch(descriptor)
+                                    existingItems.forEach { context.delete($0) }
+
+                                    for dto in items {
+                                        let newItem = ShoppingListItem(name: dto.name, createdAt: dto.createdAt, isCollected: dto.isCollected)
+                                        context.insert(newItem)
+                                    }
+
+                                    try context.save()
+                                } catch {
+                                    print("Failed to save incoming shopping list: \(error)")
                                 }
-                                try? self?.modelContext?.save()
                             }
                         }
                     }

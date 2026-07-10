@@ -23,6 +23,7 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     private var currentlyVisibleObjects: Set<String> = []
     
     private var lastProcessingTime: Date = Date.distantPast
+    private var lastDebugLogTime: Date = Date.distantPast
     private let processingInterval: TimeInterval = 0.5
     
     private lazy var detectionModel: VNCoreMLModel = {
@@ -106,6 +107,15 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
             guard let results = request.results as? [VNRecognizedObjectObservation] else { return }
             
             let detections = results.filter { $0.confidence > 0.4 }
+            let debugNow = Date()
+            if debugNow.timeIntervalSince(self?.lastDebugLogTime ?? .distantPast) >= 1.0 {
+                self?.lastDebugLogTime = debugNow
+                let debugLabels = detections.map { observation in
+                    let label = observation.labels.first?.identifier ?? "Unknown"
+                    return "\(label) (\(String(format: "%.2f", observation.confidence)))"
+                }
+                print("REAR CAM processed frame. Detections: \(debugLabels.isEmpty ? "none" : debugLabels.joined(separator: ", "))")
+            }
             
             DispatchQueue.main.async {
                 let labels = detections.map { $0.labels.first?.identifier ?? "Unknown" }

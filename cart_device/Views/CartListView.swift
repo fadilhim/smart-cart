@@ -7,11 +7,14 @@
 
 import SwiftUI
 import SwiftData
-import AVFoundation
 
 struct CartListView: View {
+    @ObservedObject var cartManager: CartManager
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var items: [GroceryItem]
-    @State private var isShowingRemovalConfirmation = false
+    @State private var itemPendingRemoval: GroceryItem?
+    @State private var removalScannedCode = ""
+    @State private var removalMessage = "Please scan the item barcode to confirm removal"
+    @State private var isRemovalComplete = false
     
     private var originalTotal: Double {
         items.reduce(0) { total, item in
@@ -30,14 +33,37 @@ struct CartListView: View {
         return Int(((originalTotal - discountedTotal) / originalTotal * 100).rounded())
     }
     
+    private func promoRequiredQuantity(for item: GroceryItem) -> Int? {
+        if item.name == "OneMed Duckbill Mask" { return 2 }
+        if item.name == "Indomie Goreng Ori" { return 5 }
+        return nil
+    }
+    
+    private func promoDiscountPercent(for item: GroceryItem) -> Int? {
+        if item.name == "OneMed Duckbill Mask" { return 5 }
+        if item.name == "Indomie Goreng Ori" { return 17 }
+        return nil
+    }
+    
+    private func isPromotionalItem(_ item: GroceryItem) -> Bool {
+        promoRequiredQuantity(for: item) != nil && promoDiscountPercent(for: item) != nil
+    }
+    
     private func isDiscountApplied(for item: GroceryItem) -> Bool {
-        item.name == "Indomie Goreng Ori" && item.quantity >= 5
+        guard let requiredQuantity = promoRequiredQuantity(for: item) else { return false }
+        return item.quantity >= requiredQuantity
+    }
+    
+    private func remainingQuantityForDiscount(for item: GroceryItem) -> Int {
+        guard let requiredQuantity = promoRequiredQuantity(for: item) else { return 0 }
+        return max(requiredQuantity - item.quantity, 0)
     }
     
     private func finalPrice(for item: GroceryItem) -> Double {
         let originalPrice = item.price * Double(item.quantity)
-        guard isDiscountApplied(for: item) else { return originalPrice }
-        return (originalPrice * 0.83 / 1000).rounded() * 1000
+        guard isDiscountApplied(for: item), let discountPercent = promoDiscountPercent(for: item) else { return originalPrice }
+        let multiplier = 1 - (Double(discountPercent) / 100)
+        return (originalPrice * multiplier / 1000).rounded() * 1000
     }
     
     private func formattedRupiah(_ amount: Double) -> String {
@@ -90,9 +116,9 @@ struct CartListView: View {
                             
                             Spacer()
                             
-                            Button(action: {
-                                print("Finish Shopping Tapped")
-                            }) {
+                            NavigationLink {
+                                PaymentView()
+                            } label: {
                                 Text("Finish Shopping")
                                     .font(.body.weight(.semibold))
                                     .foregroundColor(.white)
@@ -101,6 +127,7 @@ struct CartListView: View {
                                     .background(Color.primaryGreen)
                                     .clipShape(Capsule()) // Makes the perfect pill shape
                             }
+                            .buttonStyle(.plain)
                             .padding(.horizontal, 40)
                             .padding(.vertical, 24)
 
@@ -118,9 +145,9 @@ struct CartListView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(items) { item in
-                            let isDiscounted = item.name == "Indomie Goreng Ori"
+                            let isPromotional = isPromotionalItem(item)
                             let discountIsApplied = isDiscountApplied(for: item)
-                            let shouldShowDiscountBanner = isDiscounted && !discountIsApplied
+                            let shouldShowDiscountBanner = isPromotional && !discountIsApplied
                             let isSuggestedProduct = item.name == "La Fonte Spaghetti 100gr"
                             let hasPromotion = shouldShowDiscountBanner || isSuggestedProduct
                             
@@ -143,10 +170,11 @@ struct CartListView: View {
                                         // Custom minus/plus stepper
                                         HStack(spacing: 16) {
                                             Button(action: {
-                                                if item.quantity > 1 {
-                                                    item.quantity -= 1
-                                                }
-                                                isShowingRemovalConfirmation = true
+                                                itemPendingRemoval = item
+                                                removalScannedCode = ""
+                                                removalMessage = "Please scan the item barcode to confirm removal"
+                                                isRemovalComplete = false
+                                                cartManager.isRemovingItem = true
                                             }) {
                                                 Image(systemName: "minus")
                                                     .font(.system(size: 16, weight: .bold))
@@ -184,7 +212,7 @@ struct CartListView: View {
                                                     .foregroundColor(.gray)
                                                     .strikethrough(true, color: .gray)
                                                 
-                                                Text("17%")
+                                                Text("\(promoDiscountPercent(for: item) ?? 0)%")
                                                     .font(.caption.weight(.bold))
                                                     .foregroundColor(.accent)
                                                     .padding(.horizontal, 6)
@@ -213,7 +241,7 @@ struct CartListView: View {
                                 )
                                 
                                 if shouldShowDiscountBanner {
-                                    Text("Buy 4 more, get 17% off")
+                                    Text("Buy \(remainingQuantityForDiscount(for: item)) more, get \(promoDiscountPercent(for: item) ?? 0)% off")
                                         .font(.body.weight(.bold))
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -292,9 +320,9 @@ struct CartListView: View {
                     
                     Spacer()
                     
-                    Button(action: {
-                        print("Finish Shopping Tapped")
-                    }) {
+                    NavigationLink {
+                        PaymentView()
+                    } label: {
                         Text("Finish Shopping")
                             .font(.body.weight(.semibold))
                             .foregroundColor(.white)
@@ -303,6 +331,7 @@ struct CartListView: View {
                             .background(Color.primaryGreen)
                             .clipShape(Capsule()) // Makes the perfect pill shape
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 24)
@@ -315,22 +344,76 @@ struct CartListView: View {
             }
             
             
-            if isShowingRemovalConfirmation {
+            if itemPendingRemoval != nil {
                 Color.black.opacity(0.55)
                     .ignoresSafeArea()
                 
-                RemovalConfirmationPopup {
-                    isShowingRemovalConfirmation = false
+                RemovalConfirmationPopup(
+                    scannedCode: $removalScannedCode,
+                    message: removalMessage,
+                    isComplete: isRemovalComplete
+                ) {
+                    itemPendingRemoval = nil
+                    removalScannedCode = ""
+                    removalMessage = "Please scan the item barcode to confirm removal"
+                    isRemovalComplete = false
+                    cartManager.isRemovingItem = false
                 }
                 .padding(.horizontal, 70)
             }
+        }
+        .onChange(of: removalScannedCode) { _, code in
+            guard !code.isEmpty, !isRemovalComplete else { return }
+            processRemovalScan(code)
+        }
+    }
+    
+    private func processRemovalScan(_ barcode: String) {
+        guard let item = itemPendingRemoval else { return }
+
+        let result = cartManager.removeScannedItem(barcode: barcode, expectedItem: item)
+        switch result {
+        case .matched(let product):
+            print("Removed \(product.name) from cart")
+            removalScannedCode = ""
+            removalMessage = "\(product.name) removed from cart"
+            isRemovalComplete = true
+            
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                itemPendingRemoval = nil
+                removalScannedCode = ""
+                removalMessage = "Please scan the item barcode to confirm removal"
+                isRemovalComplete = false
+            }
+            
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                cartManager.isRemovingItem = false
+            }
+
+        case .notFound:
+            removalMessage = "Barcode not found. Scan the product barcode again."
+            removalScannedCode = ""
+
+        case .notInCart(let product):
+            removalMessage = "Scanned \(product.name), but selected item is \(item.name)."
+            removalScannedCode = ""
+
+        case .missingContext:
+            removalMessage = "Cart is not ready yet. Try again."
+            removalScannedCode = ""
+
+        case .failed(let error):
+            removalMessage = "Failed to remove item: \(error.localizedDescription)"
+            removalScannedCode = ""
         }
     }
     
 }
 
 private struct RemovalConfirmationPopup: View {
-    @State private var cameraManager = FrontCameraPreviewManager()
+    @Binding var scannedCode: String
+    let message: String
+    let isComplete: Bool
     let onCancel: () -> Void
     
     var body: some View {
@@ -341,21 +424,22 @@ private struct RemovalConfirmationPopup: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, 12)
             
-            CameraPreview(session: cameraManager.session)
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 560)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 28))
-                .onAppear {
-                    cameraManager.start()
-                }
-                .onDisappear {
-                    cameraManager.stop()
-                }
+            if isComplete {
+                removalPlaceholder
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 560)
+            } else {
+                ScannerView(scannedCode: $scannedCode)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 560)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
+            }
             
-            Text("Please scan to confirm its removal")
+            Text(message)
                 .font(.title3)
                 .foregroundColor(.text)
+                .multilineTextAlignment(.center)
             
             HStack(spacing: 18) {
                 Rectangle()
@@ -372,7 +456,7 @@ private struct RemovalConfirmationPopup: View {
             }
             
             Button(action: onCancel) {
-                Text("Cancel")
+                Text(isComplete ? "Done" : "Cancel")
                     .font(.title3.weight(.semibold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -385,77 +469,40 @@ private struct RemovalConfirmationPopup: View {
         .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 24))
     }
-}
-
-private final class FrontCameraPreviewManager {
-    let session = AVCaptureSession()
-    private let sessionQueue = DispatchQueue(label: "FrontCameraPreviewManager.sessionQueue")
-    private var isConfigured = false
     
-    func start() {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            configureIfNeeded()
-            sessionQueue.async { [session] in
-                if !session.isRunning {
-                    session.startRunning()
+    private var removalPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 28)
+            .fill(Color.gray.opacity(0.16))
+            .overlay {
+                VStack(spacing: 14) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 64, weight: .semibold))
+                        .foregroundStyle(Color.primaryGreen)
+                    Text("Scanner paused")
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(Color.text)
                 }
             }
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { [weak self] isGranted in
-                if isGranted {
-                    self?.start()
-                }
-            }
-        default:
-            break
-        }
-    }
-    
-    func stop() {
-        sessionQueue.async { [session] in
-            if session.isRunning {
-                session.stopRunning()
-            }
-        }
-    }
-    
-    private func configureIfNeeded() {
-        sessionQueue.async { [session] in
-            guard !self.isConfigured else { return }
-            
-            session.beginConfiguration()
-            session.sessionPreset = .medium
-            defer {
-                session.commitConfiguration()
-                self.isConfigured = true
-            }
-            
-            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-                  let input = try? AVCaptureDeviceInput(device: camera),
-                  session.canAddInput(input) else {
-                return
-            }
-            
-            session.addInput(input)
-        }
     }
 }
 
 #Preview {
     //TEMP DATABASE FOR CANVAS
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: GroceryItem.self, configurations: config)
+    let container = try! ModelContainer(for: GroceryItem.self, ProductDefinition.self, configurations: config)
     
     let dummyItem1 = GroceryItem(name: "Indomilk UHT Full Cream 850ml", price: 20000.00)
-    let dummyItem2 = GroceryItem(name: "Indomie Goreng Ori", price: 3600.00, quantity: 5)
+    let dummyItem2 = GroceryItem(name: "OneMed Duckbill Mask", price: 54300.00, quantity: 2)
     let dummyItem3 = GroceryItem(name: "La Fonte Spaghetti 100gr", price: 20000.00)
     
     container.mainContext.insert(dummyItem1)
     container.mainContext.insert(dummyItem2)
     container.mainContext.insert(dummyItem3)
  
-    return CartListView()
+    let cartManager = CartManager()
+    cartManager.modelContext = container.mainContext
+    
+    return CartListView(cartManager: cartManager)
         .modelContainer(container)
 }
 

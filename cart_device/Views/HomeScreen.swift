@@ -7,204 +7,42 @@
 
 import SwiftUI
 import SwiftData
-import VisionKit
 
-enum ScanPhase {
+private enum ScanPhase {
     case scanningBarcode
     case validatingItem
 }
 
 struct HomeScreen: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
     @State private var scanPhase: ScanPhase = .scanningBarcode
     @StateObject private var cartManager = CartManager()
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
-    @State private var scanMessage = "Scan item barcode"
-       
+    @State private var scanMessage = "Scan the item barcode"
+    @State private var didResetHomeSession = false
     
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                ZStack {
-                    
-                    HStack(spacing: 0) {
-                        
-                            Rectangle()
-                                .fill(.primaryGreen)
-                                .frame(width: geometry.size.width * 0.4)
-                     
-                            Rectangle()
-                                .fill(Color.tertiaryGrey)
-                                .frame(width: geometry.size.width * 0.6)
-                        
-                    }
-                    .ignoresSafeArea()
-
-                    Image("WavePattern2")
-                        .resizable()
-                        .scaledToFill()
-                        .opacity(0.05)
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                 
-//which one is better
-//                        .overlay(
-//                            Image("WavePattern2")
-//                                .resizable()
-//                                .scaledToFill()
-//                                .opacity(0.1)
-//                                .allowsHitTesting(false)
-//                        )
-//                        .ignoresSafeArea(edges: .all)
-                    
-                    HStack (spacing: 0) {
-
-
-                        // LEFT SIDE
-                        VStack {
-                            HStack(spacing: 0) {
-                                HStack(spacing: 0) {
-                                    Text("easy")
-                                        .font(
-                                            .system(
-                                                size: 24,
-                                                weight: .bold,
-                                                design: .rounded
-                                            )
-                                        )
-                                        .foregroundColor(.background)
-                                    Text("cart")
-                                        .font(
-                                            .system(
-                                                size: 24,
-                                                weight: .bold,
-                                                design: .rounded
-                                            )
-                                        )
-                                        .foregroundColor(.accent)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 40)
-                                .padding(.top, 10)
-                                .padding(.bottom, 20)
-                                Spacer()
-                            }
-                            
-
-                            
-//                            Text("easycart")
-//                                .font(.title.weight(.bold))
-//                                .foregroundColor(.accent)
-//                                .frame(maxWidth: .infinity, alignment: .leading)
-//                                .padding(.leading, 40)
-//                                .padding(.top, 10)
-//                                .padding(.bottom, 20)
-
-                            Spacer()
-
-                            Text("Scan Items")
-                                .font(.largeTitle.weight(.bold))
-                                .padding(10)
-
-                            Text("Hold the barcode inside the frame to scan items")
-                                .font(.body)
-                                .padding(.bottom, 20)
-
-                            //CAMERA / REAL CAMERA FEED
-                            ScannerView(scannedCode: $scannedCode)
-                                .frame(height: 300)
-                                .cornerRadius(10)
-                            //weird kenapa ga muncul di simulator warna barunya
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.background, lineWidth: 2))
-                                .frame(maxWidth: 368, maxHeight: 368)
-                                .padding(.bottom, 20)
-
-                            Text("Move the barcode closer!")
-                                .font(.body)
-                                .padding(.bottom, 20)
-
-                            Spacer()
-
-                            //use toolbar instead
-                            HStack(spacing: 16) {
-                                Button(action: { print("Map tapped") }) {
-                                    Image(systemName: "map.fill")
-                                        .font(.title3.weight(.semibold))
-                                        .foregroundColor(.text)
-                                        .frame(width: 48, height: 48)
-                                        .background(.ultraThinMaterial)
-                                        .clipShape(Circle())
-                                }
-
-                                Button(action: { print("List tapped") }) {
-                                    Image(systemName: "checklist")
-                                        .font(.title3.weight(.semibold))
-                                        .foregroundColor(.text)
-                                        .frame(width: 48, height: 48)
-                                        .background(.ultraThinMaterial)
-                                        .clipShape(Circle())
-                                }
-
-                                Spacer()
-
-                                Button(action: { print("Disconnect Cart tapped") }) {
-                                    Text("Disconnect Cart")
-                                        .font(.body.weight(.medium))
-                                        .foregroundColor(.text)
-                                        .padding(.vertical, 12)
-                                        .padding(.horizontal, 20)
-                                        .background(.ultraThinMaterial)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            .padding(.bottom, 10)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 40)
-                        }
-                        .foregroundStyle(.white)
+                HStack(spacing: 0) {
+                    leftPane
                         .frame(width: geometry.size.width * 0.4)
-
-                        //RIGHT SIDE
-                        
-                        ZStack{
-                          
-                            VStack{
-                                
-                                VStack{
-                                    
-                                    Text("My Cart")
-                                        .font(.largeTitle.weight(.bold))
-                                        .foregroundStyle(Color.primaryGreen)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.leading, 40)
-                                    
-
-                                    Text("View your scanned items")
-                                        .font(.title3)
-                                        .foregroundStyle(Color.text)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.leading, 40)
-                                }
-
-                                Spacer()
-
-                                CartListView()
-
-                                Spacer()
-
-                            }
-                            .ignoresSafeArea(edges: .bottom)
-                        }
-                    }
+                    rightPane
                 }
             }
         }
        
         .onAppear {
-            cartManager.modelContext = modelContext
             DataService.seedDatabase(context: modelContext)
+            cartManager.modelContext = modelContext
+            resetHomeSessionIfNeeded()
+        }
+        .onChange(of: scannedCode) { _, code in
+            guard !code.isEmpty, scanPhase == .scanningBarcode, !cartManager.isRemovingItem else { return }
+            processScannedBarcode(code)
         }
         .onChange(of: cartManager.verificationSuccess) { _, success in
             guard success else { return }
@@ -213,25 +51,202 @@ struct HomeScreen: View {
 
             scannedCode = ""
             scanPhase = .scanningBarcode
-            scanMessage = "Item verified. Scan next item."
+            scanMessage = "Item verified. Scan the next item."
 
             cartManager.verificationSuccess = false
         }
-        .onChange(of: scannedCode) { oldValue, newValue in
-            if !newValue.isEmpty {
-                print("onchange scannedCode: \(newValue)")
-                processScannedBarcode(newValue)
-//                let result = cartManager.registerScan(barcode: newValue)
-//                switch result {
-//                case .matched:
-//                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-//                        isScanningBarcode = false
-//                    }
-//                default:
-//                    showInvalidAlert = true
-//                }
-//                scannedCode = ""
+    }
+    
+    private var leftPane: some View {
+        VStack {
+            Text("easycart")
+                .font(.title2.weight(.bold))
+                .foregroundColor(.accent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 40)
+                .padding(.top, 10)
+                .padding(.bottom, 20)
+            
+            Spacer()
+            
+            Text("Scan Items")
+                .font(.largeTitle.weight(.bold))
+                .padding(10)
+            
+            if !dynamicTypeSize.isAccessibilitySize {
+                Text("Hold the barcode inside the frame to scan items")
+                    .font(.body)
+                    .padding(.bottom, 20)
             }
+            
+            if scanPhase == .scanningBarcode && !cartManager.isRemovingItem {
+                ScannerView(scannedCode: $scannedCode)
+                    .frame(height: 300)
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
+                    .frame(maxWidth: 368, maxHeight: 368)
+                    .padding(.bottom, 20)
+            } else {
+                scannerPlaceholder
+                    .frame(height: 300)
+                    .frame(maxWidth: 368, maxHeight: 368)
+                    .padding(.bottom, 20)
+            }
+            
+            Text(scanMessage)
+                .font(.body)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 20)
+            
+            Spacer()
+            
+            HStack(spacing: 16) {
+                NavigationLink {
+                    MapView()
+                } label: {
+                    Image(systemName: "map.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.primaryGreen)
+                        .frame(width: 52, height: 52)
+                        .background(.white, in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                NavigationLink {
+                    ShoppingListView()
+                } label: {
+                    Image(systemName: "checklist")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.primaryGreen)
+                        .frame(width: 52, height: 52)
+                        .background(.white, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 28 : 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 40)
+        }
+        .foregroundStyle(.white)
+        .background(.primaryGreen)
+    }
+    
+    private var scannerPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Color.white.opacity(0.18))
+            .overlay {
+                VStack(spacing: 12) {
+                    Image(systemName: scanPhase == .validatingItem ? "cart.badge.plus" : "barcode.viewfinder")
+                        .font(.system(size: 48, weight: .semibold))
+                    Text(scanPhase == .validatingItem ? "Waiting for item validation" : "Scanner paused")
+                        .font(.body.weight(.medium))
+                }
+                .foregroundStyle(.white)
+            }
+    }
+    
+    private var rightPane: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.tertiaryGrey)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+            
+            if cartItems.isEmpty {
+                emptyCartView
+            } else {
+                CartListView(cartManager: cartManager)
+            }
+        }
+    }
+    
+    private var emptyCartView: some View {
+        VStack {
+            VStack {
+                Text("My Cart")
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(Color.primaryGreen)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 40)
+                
+                Text("View your scanned items")
+                    .font(.title3)
+                    .foregroundStyle(Color.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 40)
+            }
+            
+            Spacer()
+            
+            Image(systemName: "cart")
+                .font(.system(size: 100))
+                .foregroundStyle(Color.secondaryText)
+                .padding(.bottom, 20)
+            
+            Text("Scan your first item to get started")
+                .font(.title2)
+                .foregroundStyle(Color.secondaryText)
+            
+            Spacer()
+            
+            ZStack {
+                Rectangle()
+                    .fill(Color.background)
+                    .frame(maxWidth: .infinity, maxHeight: 128)
+                    
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Total")
+                            .font(.body.weight(.bold))
+                            .foregroundColor(.text)
+                        
+                        Text("Rp-")
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundColor(.primaryGreen)
+                    }
+                    .padding(.leading, 40)
+                    
+                    Spacer()
+                    
+                    NavigationLink {
+                        PaymentView()
+                    } label: {
+                        Text("Finish Shopping")
+                            .font(.body.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.vertical, 16)
+                            .padding(.horizontal, 24)
+                            .background(Color.primaryGreen)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 24)
+                }
+            }
+        }
+        .ignoresSafeArea(edges: .bottom)
+    }
+    
+    private func resetHomeSessionIfNeeded() {
+        guard !didResetHomeSession else { return }
+        didResetHomeSession = true
+        
+        productDetector.stopScanning()
+        cartManager.resetSession()
+        scannedCode = ""
+        scanPhase = .scanningBarcode
+        scanMessage = "Scan the item barcode"
+        
+        do {
+            let descriptor = FetchDescriptor<GroceryItem>()
+            let items = try modelContext.fetch(descriptor)
+            items.forEach { modelContext.delete($0) }
+            try modelContext.save()
+            print("Home session reset. Cleared \(items.count) cart items.")
+        } catch {
+            print("Failed to reset home session: \(error)")
         }
     }
     
@@ -239,27 +254,23 @@ struct HomeScreen: View {
         let result = cartManager.registerScan(barcode: barcode)
 
         switch result {
-            case .matched(let product):
-                print("product: \(product.name)")
-                scanMessage = "\(product.name) added"
-                // FIXME: add to UI
-                
-                scanPhase = .validatingItem
+        case .matched(let product):
+            scanMessage = "Now place \(product.name) in the cart"
+            scanPhase = .validatingItem
 
-                productDetector.cartManager = cartManager
-                productDetector.startScanning()
-    //            let verify = cartManager.verifyItemInCart(detectedItemName: product.name)
+            productDetector.cartManager = cartManager
+            productDetector.startScanning()
 
-            case .notFound(let barcode):
-                scanMessage = "Barcode not found: \(barcode)"
+        case .notFound(let barcode):
+            scanMessage = "Barcode not found: \(barcode)"
 
-            case .missingContext:
-                scanMessage = "Cart is not ready yet"
+        case .missingContext:
+            scanMessage = "Cart is not ready yet"
 
-            case .failed(let error):
-                scanMessage = "Failed to verify item: \(error.localizedDescription)"
-            case .notInCart(_):
-                scanMessage = "Item not in cart"
+        case .failed(let error):
+            scanMessage = "Failed to verify item: \(error.localizedDescription)"
+        case .notInCart(_):
+            scanMessage = "Item not in cart"
         }
     }
 }

@@ -25,6 +25,39 @@ enum StoreCategory: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var accessibilityTitle: String {
+        switch self {
+        case .freshProduce:
+            return "Produce"
+        case .meatSeafood:
+            return "Meat"
+        case .dairyEggs:
+            return "Dairy"
+        case .grocery:
+            return "Grocery"
+        case .baby:
+            return "Baby"
+        case .petCare:
+            return "Pets"
+        case .personalCare:
+            return "Care"
+        case .household:
+            return "Home"
+        case .beverages:
+            return "Drinks"
+        case .snacks:
+            return "Snacks"
+        case .frozenFood:
+            return "Frozen"
+        case .wineSpirits:
+            return "Wine"
+        case .bakery:
+            return "Bakery"
+        case .pharmacy:
+            return "Pharmacy"
+        }
+    }
+
     var description: String {
         switch self {
         case .freshProduce:
@@ -151,6 +184,8 @@ private struct StoreShelf: Identifiable {
 }
 
 struct MapView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @State private var selectedCategory: StoreCategory = .freshProduce
 
     private let columns = [
@@ -171,12 +206,12 @@ struct MapView: View {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("What are you looking for?")
-                                .font(.system(size: 26, weight: .bold))
+                            Text(dynamicTypeSize.isAccessibilitySize ? "Find items" : "What are you looking for?")
+                                .font(.title.weight(.bold))
                                 .foregroundStyle(Color.primaryGreen)
 
-                            Text("Tap on a category or aisle to see products")
-                                .font(.system(size: 12, weight: .medium))
+                            Text(dynamicTypeSize.isAccessibilitySize ? "Tap a category" : "Tap on a category or aisle to see products")
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(.black.opacity(0.62))
                         }
 
@@ -193,7 +228,7 @@ struct MapView: View {
                             }
                         }
                     }
-                    .frame(width: 360, alignment: .topLeading)
+                    .frame(width: dynamicTypeSize.isAccessibilitySize ? 440 : 360, alignment: .topLeading)
 
                     StoreMapCanvas(selectedCategory: selectedCategory) { category in
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
@@ -219,13 +254,13 @@ private struct MapHeaderView: View {
                 Text("cart")
                     .foregroundStyle(Color.accent)
             }
-            .font(.system(size: 13, weight: .bold))
+            .font(.caption.weight(.bold))
 
             Spacer()
 
             Button {} label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(.black.opacity(0.75))
                     .frame(width: 34, height: 34)
                     .background(.white.opacity(0.35), in: Circle())
@@ -237,6 +272,8 @@ private struct MapHeaderView: View {
 }
 
 private struct CategoryPill: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let category: StoreCategory
     let isSelected: Bool
     let action: () -> Void
@@ -248,8 +285,8 @@ private struct CategoryPill: View {
                     .fill(isSelected ? .white : Color.primaryGreen)
                     .frame(width: 8, height: 8)
 
-                Text(category.rawValue)
-                    .font(.system(size: 13, weight: .semibold))
+                Text(dynamicTypeSize.isAccessibilitySize ? category.accessibilityTitle : category.rawValue)
+                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
             }
@@ -274,6 +311,8 @@ private struct CategoryPill: View {
 }
 
 private struct StoreMapCanvas: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let selectedCategory: StoreCategory
     let onCategoryTap: (StoreCategory) -> Void
 
@@ -336,14 +375,16 @@ private struct StoreMapCanvas: View {
                     }
                 }
 
-                MapTooltip(category: selectedCategory)
-                    .frame(width: min(210, size.width * 0.28))
-                    .position(
-                        x: selectedCategory.tooltipPosition.x * size.width,
-                        y: selectedCategory.tooltipPosition.y * size.height
-                    )
-                    .transition(.scale(scale: 0.88).combined(with: .opacity))
-                    .id(selectedCategory.id)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    MapTooltip(category: selectedCategory)
+                        .frame(width: min(210, size.width * 0.28))
+                        .position(
+                            x: selectedCategory.tooltipPosition.x * size.width,
+                            y: selectedCategory.tooltipPosition.y * size.height
+                        )
+                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                        .id(selectedCategory.id)
+                }
             }
             .frame(width: size.width, height: size.height)
         }
@@ -365,16 +406,16 @@ private struct MapTooltip: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "mappin.circle.fill")
-                .font(.system(size: 15, weight: .bold))
+                .font(.subheadline.weight(.bold))
                 .foregroundStyle(.white)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(category.rawValue)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
 
                 Text(category.description)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(3)
             }
