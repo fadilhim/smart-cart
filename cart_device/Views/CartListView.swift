@@ -108,8 +108,9 @@ struct CartListView: View {
                         
                     }
                 }
+                //POKOKNYA INI YANG BIKIN GA KELIATAN
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.tertiaryGrey)
+                .background(Color.clear)
             }else{
                 VStack(spacing: 0) {
                 

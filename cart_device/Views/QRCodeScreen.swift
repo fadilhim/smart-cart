@@ -19,7 +19,7 @@ struct QRCodeScreen: View {
             .ignoresSafeArea()
             
             //bg pattern
-            Image("WavePattern")
+            Image("WavePattern2")
             .resizable()
             .opacity(0.1)
             .ignoresSafeArea()

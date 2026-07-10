@@ -21,121 +21,187 @@ struct HomeScreen: View {
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
     @State private var scanMessage = "Scan item barcode"
+       
     
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                HStack (spacing: 0) {
+                ZStack {
                     
-                    
-                    // LEFT SIDE
-                    VStack {
-                        Text("easycart")
-                            .font(.title.weight(.bold))
-                            .foregroundColor(.accent)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 40)
-                            .padding(.top, 10)
-                            .padding(.bottom, 20)
+                    HStack(spacing: 0) {
                         
-                        Spacer()
+                            Rectangle()
+                                .fill(.primaryGreen)
+                                .frame(width: geometry.size.width * 0.4)
+                     
+                            Rectangle()
+                                .fill(Color.tertiaryGrey)
+                                .frame(width: geometry.size.width * 0.6)
                         
-                        Text("Scan Items")
-                            .font(.largeTitle.weight(.bold))
-                            .padding(10)
-                        
-                        Text("Hold the barcode inside the frame to scan items")
-                            .font(.body)
-                            .padding(.bottom, 20)
-                        
-                        //CAMERA / REAL CAMERA FEED
-                        ScannerView(scannedCode: $scannedCode)
-                            .frame(height: 300)
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
-                            .frame(maxWidth: 368, maxHeight: 368)
-                            .padding(.bottom, 20)
-                        
-                        Text("Move the barcode closer!")
-                            .font(.body)
-                            .padding(.bottom, 20)
-                            
-                        Spacer()
-                        
-                        //use toolbar instead
-                        HStack(spacing: 16) {
-                            Button(action: { print("Map tapped") }) {
-                                Image(systemName: "map.fill")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundColor(.text)
-                                    .frame(width: 48, height: 48)
-                                    .background(.ultraThinMaterial)
-                                    .clipShape(Circle())
-                            }
-                            
-                            Button(action: { print("List tapped") }) {
-                                Image(systemName: "checklist")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundColor(.text)
-                                    .frame(width: 48, height: 48)
-                                    .background(.ultraThinMaterial)
-                                    .clipShape(Circle())
-                            }
-                            
-                            Spacer()
-                            
-                            Button(action: { print("Disconnect Cart tapped") }) {
-                                Text("Disconnect Cart")
-                                    .font(.body.weight(.medium))
-                                    .foregroundColor(.text)
-                                    .padding(.vertical, 12)
-                                    .padding(.horizontal, 20)
-                                    .background(.ultraThinMaterial)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        .padding(.bottom, 10)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 40)
                     }
-                    .foregroundStyle(.white)
-                    .background(.primaryGreen)
-                    .frame(width: geometry.size.width * 0.4)
-                  
-                    //RIGHT SIDE
-                    ZStack{
-                        Rectangle()
-                            .fill(Color.tertiaryGrey)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .ignoresSafeArea()
-                        //mengcoba connect
-                        VStack{
-                            VStack{
-                                Text("My Cart")
-                                    .font(.largeTitle.weight(.bold))
-                                    .foregroundStyle(Color.primaryGreen)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 40)
-                                
-                                Text("View your scanned items")
-                                    .font(.title3)
-                                    .foregroundStyle(Color.text)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 40)
+                    .ignoresSafeArea()
+
+                    Image("WavePattern2")
+                        .resizable()
+                        .scaledToFill()
+                        .opacity(0.05)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                 
+//which one is better
+//                        .overlay(
+//                            Image("WavePattern2")
+//                                .resizable()
+//                                .scaledToFill()
+//                                .opacity(0.1)
+//                                .allowsHitTesting(false)
+//                        )
+//                        .ignoresSafeArea(edges: .all)
+                    
+                    HStack (spacing: 0) {
+
+
+                        // LEFT SIDE
+                        VStack {
+                            HStack(spacing: 0) {
+                                HStack(spacing: 0) {
+                                    Text("easy")
+                                        .font(
+                                            .system(
+                                                size: 24,
+                                                weight: .bold,
+                                                design: .rounded
+                                            )
+                                        )
+                                        .foregroundColor(.background)
+                                    Text("cart")
+                                        .font(
+                                            .system(
+                                                size: 24,
+                                                weight: .bold,
+                                                design: .rounded
+                                            )
+                                        )
+                                        .foregroundColor(.accent)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 40)
+                                .padding(.top, 10)
+                                .padding(.bottom, 20)
+                                Spacer()
                             }
                             
+
+                            
+//                            Text("easycart")
+//                                .font(.title.weight(.bold))
+//                                .foregroundColor(.accent)
+//                                .frame(maxWidth: .infinity, alignment: .leading)
+//                                .padding(.leading, 40)
+//                                .padding(.top, 10)
+//                                .padding(.bottom, 20)
+
                             Spacer()
-                            
-                            CartListView()
-                            
+
+                            Text("Scan Items")
+                                .font(.largeTitle.weight(.bold))
+                                .padding(10)
+
+                            Text("Hold the barcode inside the frame to scan items")
+                                .font(.body)
+                                .padding(.bottom, 20)
+
+                            //CAMERA / REAL CAMERA FEED
+                            ScannerView(scannedCode: $scannedCode)
+                                .frame(height: 300)
+                                .cornerRadius(10)
+                            //weird kenapa ga muncul di simulator warna barunya
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.background, lineWidth: 2))
+                                .frame(maxWidth: 368, maxHeight: 368)
+                                .padding(.bottom, 20)
+
+                            Text("Move the barcode closer!")
+                                .font(.body)
+                                .padding(.bottom, 20)
+
                             Spacer()
-                            
+
+                            //use toolbar instead
+                            HStack(spacing: 16) {
+                                Button(action: { print("Map tapped") }) {
+                                    Image(systemName: "map.fill")
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundColor(.text)
+                                        .frame(width: 48, height: 48)
+                                        .background(.ultraThinMaterial)
+                                        .clipShape(Circle())
+                                }
+
+                                Button(action: { print("List tapped") }) {
+                                    Image(systemName: "checklist")
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundColor(.text)
+                                        .frame(width: 48, height: 48)
+                                        .background(.ultraThinMaterial)
+                                        .clipShape(Circle())
+                                }
+
+                                Spacer()
+
+                                Button(action: { print("Disconnect Cart tapped") }) {
+                                    Text("Disconnect Cart")
+                                        .font(.body.weight(.medium))
+                                        .foregroundColor(.text)
+                                        .padding(.vertical, 12)
+                                        .padding(.horizontal, 20)
+                                        .background(.ultraThinMaterial)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                            .padding(.bottom, 10)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 40)
                         }
-                        .ignoresSafeArea(edges: .bottom)
+                        .foregroundStyle(.white)
+                        .frame(width: geometry.size.width * 0.4)
+
+                        //RIGHT SIDE
+                        
+                        ZStack{
+                          
+                            VStack{
+                                
+                                VStack{
+                                    
+                                    Text("My Cart")
+                                        .font(.largeTitle.weight(.bold))
+                                        .foregroundStyle(Color.primaryGreen)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 40)
+                                    
+
+                                    Text("View your scanned items")
+                                        .font(.title3)
+                                        .foregroundStyle(Color.text)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 40)
+                                }
+
+                                Spacer()
+
+                                CartListView()
+
+                                Spacer()
+
+                            }
+                            .ignoresSafeArea(edges: .bottom)
+                        }
                     }
                 }
             }
         }
+       
         .onAppear {
             cartManager.modelContext = modelContext
             DataService.seedDatabase(context: modelContext)
