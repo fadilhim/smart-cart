@@ -19,7 +19,7 @@ let package = Package(
         .target(
             name: "SharedLogic"
         ),
-
+        .testTarget(name: "SharedLogicTests", dependencies: ["SharedLogic"]),
     ],
     swiftLanguageModes: [.v6]
 )

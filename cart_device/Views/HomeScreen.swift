@@ -262,15 +262,6 @@ struct HomeScreen: View {
         scanPhase = .scanningBarcode
         scanMessage = "Scan the item barcode"
         
-        do {
-            let descriptor = FetchDescriptor<GroceryItem>()
-            let items = try modelContext.fetch(descriptor)
-            items.forEach { modelContext.delete($0) }
-            try modelContext.save()
-            print("Home session reset. Cleared \(items.count) cart items.")
-        } catch {
-            print("Failed to reset home session: \(error)")
-        }
     }
     
     private func processScannedBarcode(_ barcode: String) {

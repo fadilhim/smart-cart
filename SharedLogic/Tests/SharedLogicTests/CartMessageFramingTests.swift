@@ -1,0 +1,52 @@
+import Foundation
+import Testing
+@testable import SharedLogic
+
+@Test func singleFrameRoundTrip() throws {
+    let message = CartProtocolMessage.snapshot(CartSnapshot(sessionID: UUID(), revision: 0))
+    var decoder = CartMessageFrameDecoder()
+    #expect(try decoder.feed(CartMessageFraming.encode(message)) == [message])
+}
+
+@Test func frameSplitAtEveryByteBoundary() throws {
+    let frame = try CartMessageFraming.encode(.hello(CartHello(role: .phone, pairingProof: Data([1, 2, 3]))))
+    for boundary in 0...frame.count {
+        var decoder = CartMessageFrameDecoder()
+        let first = try decoder.feed(Data(frame.prefix(boundary)))
+        let second = try decoder.feed(Data(frame.dropFirst(boundary)))
+        #expect(first + second == [.hello(CartHello(role: .phone, pairingProof: Data([1, 2, 3])))])
+    }
+}
+
+@Test func concatenatedFrames() throws {
+    let frame = try CartMessageFraming.encode(.ping) + CartMessageFraming.encode(.helloAck)
+    var decoder = CartMessageFrameDecoder()
+    #expect(try decoder.feed(frame) == [.ping, .helloAck])
+}
+
+@Test func oversizedFrameRejected() throws {
+    var decoder = CartMessageFrameDecoder()
+    #expect(throws: CartProtocolError.frameTooLarge) { try decoder.feed(Data([0, 1, 0, 1])) }
+}
+
+@Test(arguments: [Data([0xff]), Data("garbage".utf8)])
+func invalidBodyRejected(body: Data) throws {
+    var frame = Data([0, 0, 0, UInt8(body.count)])
+    frame.append(body)
+    var decoder = CartMessageFrameDecoder()
+    #expect(throws: CartProtocolError.malformedMessage) { try decoder.feed(frame) }
+}
+
+@Test func unsupportedVersionRejected() throws {
+    let frame = try CartMessageFraming.encode(.hello(CartHello(version: 999, role: .phone, pairingProof: Data())))
+    var decoder = CartMessageFrameDecoder()
+    #expect(throws: CartProtocolError.unsupportedVersion(999)) { try decoder.feed(frame) }
+}
+
+@Test func unknownMessageKindRejected() throws {
+    let body = Data("{\"kind\":\"unknown\"}".utf8)
+    var frame = Data([0, 0, 0, UInt8(body.count)])
+    frame.append(body)
+    var decoder = CartMessageFrameDecoder()
+    #expect(throws: CartProtocolError.unsupportedMessage("unknown")) { try decoder.feed(frame) }
+}

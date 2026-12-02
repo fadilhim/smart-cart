@@ -186,9 +186,6 @@ class CartServer: ObservableObject {
         
         print("updateConnectionState: wasConnected=\(wasConnected), isConnected=\(isConnected), activeConnections=\(activeConnections.count)")
         
-        if wasConnected && !isConnected {
-            clearShoppingList()
-        }
     }
     
     func enterGuestMode() {
