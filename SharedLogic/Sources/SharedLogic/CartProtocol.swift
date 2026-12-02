@@ -70,8 +70,9 @@ public struct CartHelloAck: Codable, Equatable, Sendable {
     }
 }
 
-/// A product identifier and quantity in a cart snapshot.
-public struct CartLine: Codable, Equatable, Sendable {
+/// A product identifier and quantity as it appears in a cart snapshot. The domain's `CartLine` is the
+/// authority on cart contents; this is only the wire shape the snapshot carries.
+public struct CartSnapshotLine: Codable, Equatable, Sendable {
     public let productID: String
     public let quantity: Int
 
@@ -85,7 +86,7 @@ public struct CartLine: Codable, Equatable, Sendable {
 public struct CartSnapshot: Codable, Equatable, Sendable {
     public let sessionID: UUID
     public let revision: UInt64
-    public let cart: [CartLine]
+    public let cart: [CartSnapshotLine]
 
     public init(sessionID: UUID, revision: UInt64) {
         self.sessionID = sessionID
