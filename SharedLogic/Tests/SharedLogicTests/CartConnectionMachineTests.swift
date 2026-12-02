@@ -202,3 +202,35 @@ private struct Handshake {
     #expect(paired.cart.state == .failed(.unauthorized))
     #expect(throws: CartHandshakeError.unauthorized) { try paired.cart.handle(.ping) }
 }
+
+@Test func ackCarriesSessionRevision() throws {
+    let h = Handshake()
+    var store = PairingInvitationStore(sessionID: h.sessionID)
+    let invitation = h.invitation(&store)
+    var cart = CartConnectionMachine(role: .cart, sessionID: h.sessionID, cartPeerID: h.cartID, invitation: invitation, credential: nil, revision: 7)
+    var phone = h.phone(invitation: invitation)
+    let challenge = try #require(cart.send().first)
+    let hello = try #require(try phone.handle(challenge, now: h.now).first)
+    _ = try cart.handle(hello, now: h.now)
+    guard case .helloAck(let ack) = try #require(cart.confirmPairing().first) else { Issue.record("expected an ack"); return }
+    #expect(ack.revision == 7)
+}
+
+@Test func credentialAckCarriesSessionRevision() throws {
+    let h = Handshake()
+    let credential = PairingCredential(peerID: h.phoneID, secret: Data(repeating: 5, count: 32))
+    var cart = CartConnectionMachine(role: .cart, sessionID: h.sessionID, cartPeerID: h.cartID, invitation: nil, credential: credential, revision: 3)
+    var phone = h.phone(invitation: nil, credential: credential)
+    let challenge = try #require(cart.send().first)
+    let hello = try #require(try phone.handle(challenge, now: h.now).first)
+    guard case .helloAck(let ack) = try #require(try cart.handle(hello, now: h.now).first) else { Issue.record("expected an ack"); return }
+    #expect(ack.revision == 3)
+}
+
+@Test func revokeCancelsInFlightConfirmation() throws {
+    let h = Handshake()
+    var paired = try h.pairUp()
+    paired.cart.revoke()
+    #expect(paired.cart.state == .failed(.unauthorized))
+    #expect(paired.cart.confirmPairing().isEmpty)
+}

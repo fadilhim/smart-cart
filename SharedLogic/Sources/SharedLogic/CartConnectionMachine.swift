@@ -28,18 +28,22 @@ public struct CartConnectionMachine {
     private let cartPeerID: UUID
     private let invitation: PairingInvitation?
     private let credential: PairingCredential?
+    /// The cart's durable session revision, echoed in the ack so the phone knows what it is joining.
+    private let revision: UInt64
     private var challenge: CartChallenge?
     private var pendingHello: CartHello?
     private var invitationSpent = false
     private var revoked = false
 
     /// `peerID` identifies the phone; on the phone it defaults to the stored credential's peer, else a fresh id.
-    public init(role: CartPeerRole, sessionID: UUID, cartPeerID: UUID, invitation: PairingInvitation?, credential: PairingCredential?, peerID: UUID? = nil) {
+    /// `revision` is the cart's stored session revision; the phone passes the revision it already has.
+    public init(role: CartPeerRole, sessionID: UUID, cartPeerID: UUID, invitation: PairingInvitation?, credential: PairingCredential?, peerID: UUID? = nil, revision: UInt64 = 0) {
         self.role = role
         self.sessionID = sessionID
         self.cartPeerID = cartPeerID
         self.invitation = invitation
         self.credential = credential
+        self.revision = revision
         self.peerID = peerID ?? (role == .phone ? credential?.peerID ?? UUID() : cartPeerID)
     }
 
@@ -69,7 +73,7 @@ public struct CartConnectionMachine {
     public mutating func confirmPairing() -> [CartProtocolMessage] {
         guard role == .cart, case .awaitingCartConfirmation(let peerID) = state, let challenge, let pendingHello else { return [] }
         guard let secret = signingSecret(for: peerID) else { return [] }
-        let ack = PairingProof.makeAck(secret: secret, sessionID: sessionID, revision: 0, challenge: challenge.challenge, phoneSalt: pendingHello.phoneSalt, cartSalt: challenge.cartSalt)
+        let ack = PairingProof.makeAck(secret: secret, sessionID: sessionID, revision: revision, challenge: challenge.challenge, phoneSalt: pendingHello.phoneSalt, cartSalt: challenge.cartSalt)
         invitationSpent = true
         state = .established(peerID: peerID)
         return [.helloAck(ack)]
@@ -83,8 +87,12 @@ public struct CartConnectionMachine {
         return [.error(CartRemoteError(code: .unauthorized, message: "pairing rejected"))]
     }
 
-    /// Cart only: revoke the invitation so later hellos cannot use it.
-    public mutating func revoke() { revoked = true }
+    /// Cart only: revoke the invitation so later hellos cannot use it. An in-flight confirmation is
+    /// cancelled too, so a revoked cart can never be paired by a phone already at the prompt.
+    public mutating func revoke() {
+        revoked = true
+        if case .awaitingCartConfirmation = state { state = .failed(.unauthorized) }
+    }
 
     // MARK: - Messages
 
@@ -119,7 +127,7 @@ public struct CartConnectionMachine {
             guard PairingProof.verify(hello, secret: credential.secret, cartPeerID: cartPeerID, cartSalt: challenge.cartSalt) else { throw fail(.invalidProof) }
             pendingHello = hello
             state = .established(peerID: hello.peerID)
-            return [.helloAck(PairingProof.makeAck(secret: credential.secret, sessionID: sessionID, revision: 0, challenge: challenge.challenge, phoneSalt: hello.phoneSalt, cartSalt: challenge.cartSalt))]
+            return [.helloAck(PairingProof.makeAck(secret: credential.secret, sessionID: sessionID, revision: revision, challenge: challenge.challenge, phoneSalt: hello.phoneSalt, cartSalt: challenge.cartSalt))]
         }
 
         guard let invitation, !revoked, invitation.cartPeerID == cartPeerID, invitation.invitationID == hello.invitationID else { throw fail(.unauthorized) }
