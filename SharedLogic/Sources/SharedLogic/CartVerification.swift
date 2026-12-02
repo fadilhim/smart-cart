@@ -456,6 +456,9 @@ public struct VerificationSession: Sendable {
     /// read travels into the outcome as `priorAssessment`, so a confirmation after a mismatch still says which
     /// labels the camera flagged. `now` reads the operator's clock; it never gates the confirmation, since an
     /// operator can still see the item after the deadline.
+    ///
+    /// The returned outcome is the only copy: a final resolution leaves `pending`, so callers that need an
+    /// audit trail must retain or persist the outcome themselves.
     @discardableResult
     public mutating func manualConfirm(
         attempt: VerificationAttempt,
