@@ -82,16 +82,17 @@ public struct CartSnapshotLine: Codable, Equatable, Sendable {
     }
 }
 
-/// The initial empty cart state for a durable session.
+/// The cart state the cart publishes to the phone for a durable session. `cart` is empty only for a cart
+/// that holds nothing; the cart's stored lines are the authority.
 public struct CartSnapshot: Codable, Equatable, Sendable {
     public let sessionID: UUID
     public let revision: UInt64
     public let cart: [CartSnapshotLine]
 
-    public init(sessionID: UUID, revision: UInt64) {
+    public init(sessionID: UUID, revision: UInt64, cart: [CartSnapshotLine] = []) {
         self.sessionID = sessionID
         self.revision = revision
-        self.cart = []
+        self.cart = cart
     }
 }
 
