@@ -73,3 +73,24 @@ func invalidBodyRejected(body: Data) throws {
     #expect(try CartMessageFraming.decodeBody(frames[0]) == .helloAck(ack))
     #expect(try CartMessageFraming.decodeBody(frames[1]) == .snapshot(snapshot))
 }
+
+@Test func outerFrameDecoderSplitsAPlaintextAckFromASealedSnapshot() throws {
+    let secret = Data(repeating: 7, count: 32)
+    let salt = Data(repeating: 9, count: 32)
+    let ack = CartHelloAck(sessionID: UUID(), revision: 4, cartProof: Data([1, 2, 3]))
+    let snapshot = CartSnapshot(sessionID: UUID(), revision: 4, cart: [CartSnapshotLine(productID: "899", quantity: 1)])
+
+    // What the cart puts on the wire: the plaintext ack, then the first snapshot sealed with the cart's stream.
+    var cartStream = try CartAuthenticatedStream(invitationSecret: secret, connectionSalt: salt, direction: .cartToPhone)
+    let sealedFrame = try CartSealedFraming.encode(try cartStream.seal(try CartMessageFraming.encode(.snapshot(snapshot))))
+    let read = try CartMessageFraming.encode(.helloAck(ack)) + sealedFrame
+
+    var decoder = CartOuterFrameDecoder()
+    let frames = try decoder.feed(read)
+    #expect(frames.count == 2)
+
+    // The frame that establishes is plaintext, and the phone switches to sealed decoding for the frame after it.
+    #expect(try CartMessageFraming.decodeBody(frames[0]) == .helloAck(ack))
+    var phoneStream = try CartAuthenticatedStream(invitationSecret: secret, connectionSalt: salt, direction: .cartToPhone)
+    #expect(try CartMessageFraming.decode(phoneStream.open(frames[1])) == .snapshot(snapshot))
+}
