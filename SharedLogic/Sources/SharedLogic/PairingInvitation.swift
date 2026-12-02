@@ -92,8 +92,8 @@ public enum PairingProof {
         return input
     }
 
-    static func ackInput(sessionID: UUID, challenge: Data, phoneSalt: Data, cartSalt: Data) -> Data {
-        var input = Data("smartcart-ack-v2|\(sessionID.uuidString)|".utf8)
+    static func ackInput(sessionID: UUID, revision: UInt64, challenge: Data, phoneSalt: Data, cartSalt: Data) -> Data {
+        var input = Data("smartcart-ack-v2|\(sessionID.uuidString)|\(revision)|".utf8)
         input.append(challenge)
         input.append(phoneSalt)
         input.append(cartSalt)
@@ -116,15 +116,16 @@ public enum PairingProof {
     }
 
     /// Signs the cart's confirmation using the salts of the connection the phone asked on.
+    /// The revision is inside the proof, so the phone cannot be told a revision the cart did not sign.
     public static func makeAck(secret: Data, sessionID: UUID, revision: UInt64, challenge: Data, phoneSalt: Data, cartSalt: Data) -> CartHelloAck {
-        let proof = HMAC<SHA256>.authenticationCode(for: ackInput(sessionID: sessionID, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt), using: SymmetricKey(data: secret))
+        let proof = HMAC<SHA256>.authenticationCode(for: ackInput(sessionID: sessionID, revision: revision, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt), using: SymmetricKey(data: secret))
         return CartHelloAck(sessionID: sessionID, revision: revision, cartProof: Data(proof))
     }
 
     /// True only when the cart proved it holds the same secret for this exact connection.
     public static func verifyAck(_ ack: CartHelloAck, secret: Data, sessionID: UUID, challenge: Data, phoneSalt: Data, cartSalt: Data) -> Bool {
         guard ack.sessionID == sessionID, secret.count == 32 else { return false }
-        let input = ackInput(sessionID: sessionID, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt)
+        let input = ackInput(sessionID: sessionID, revision: ack.revision, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt)
         return HMAC<SHA256>.isValidAuthenticationCode(ack.cartProof, authenticating: input, using: SymmetricKey(data: secret))
     }
 }

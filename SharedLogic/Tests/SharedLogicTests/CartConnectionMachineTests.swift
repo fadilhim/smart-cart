@@ -234,3 +234,17 @@ private struct Handshake {
     #expect(paired.cart.state == .failed(.unauthorized))
     #expect(paired.cart.confirmPairing().isEmpty)
 }
+
+@Test func ackRevisionIsSigned() throws {
+    let secret = Data(repeating: 4, count: 32)
+    let sessionID = UUID()
+    let challenge = Data(repeating: 1, count: 32)
+    let phoneSalt = Data(repeating: 2, count: 32)
+    let cartSalt = Data(repeating: 3, count: 32)
+    let ack = PairingProof.makeAck(secret: secret, sessionID: sessionID, revision: 5, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt)
+    #expect(PairingProof.verifyAck(ack, secret: secret, sessionID: sessionID, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt))
+
+    // Rewriting only the revision must break the proof a LAN attacker could otherwise tamper with.
+    let tampered = CartHelloAck(sessionID: sessionID, revision: 6, cartProof: ack.cartProof)
+    #expect(!PairingProof.verifyAck(tampered, secret: secret, sessionID: sessionID, challenge: challenge, phoneSalt: phoneSalt, cartSalt: cartSalt))
+}
