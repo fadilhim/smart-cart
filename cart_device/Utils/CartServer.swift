@@ -32,6 +32,7 @@ final class CartServer: ObservableObject {
     var cartID: String { cartPeerID.uuidString }
 
     private let credentialStore = PairingCredentialStore()
+    private static let handshakeDeadline: TimeInterval = 15
     private var peerSessions: [UUID: PeerSession] = [:]
     private var session: CartSession?
     private var sessionRepository: CartSessionRepository?
@@ -57,7 +58,6 @@ final class CartServer: ObservableObject {
         self.session = session
         self.sessionRepository = repository
         invitationStore = PairingInvitationStore(sessionID: session.sessionID, boundPeerID: session.counterpartPeerID)
-        reconcileBinding()
         publishState()
     }
 
@@ -74,8 +74,13 @@ final class CartServer: ObservableObject {
     func revokeInvitation() {
         invitationStore?.revoke()
         liveInvitation = nil
-        // Connections opened for this QR must not be able to use it after the code leaves the screen.
-        for peer in peerSessions.values { peer.machine.revoke() }
+        // A phone that connected for this QR is told why instead of waiting forever. Peers that
+        // already proved themselves, and credential-only reconnects, are left alone.
+        for peer in Array(peerSessions.values) where peer.isQRPeer {
+            if case .established = peer.machine.state { continue }
+            peer.machine.revoke()
+            fail(peer, code: .unauthorized, message: "pairing code revoked")
+        }
         publishState()
     }
 
@@ -116,17 +121,26 @@ final class CartServer: ObservableObject {
             connection.cancel()
             return
         }
+        let credential = credentialStore.load()
         let peer = PeerSession(connection: connection, machine: CartConnectionMachine(
             role: .cart,
             sessionID: session.sessionID,
             cartPeerID: cartPeerID,
             invitation: liveInvitation,
-            credential: credentialStore.load(),
+            credential: credential,
             revision: UInt64(max(session.revision, 0))
-        ))
+        ), isQRPeer: credential == nil && liveInvitation != nil)
         // Hold the peer from here on: the callbacks below capture it weakly, so without this the
         // attempt would be released before `.ready` and the challenge would never be sent.
         peerSessions[peer.id] = peer
+
+        // A connection that never finishes the handshake must not be retained forever.
+        let deadline = DispatchWorkItem { [weak self, weak peer] in
+            guard let self, let peer, self.peerSessions[peer.id] === peer else { return }
+            guard case .established = peer.machine.state else { return self.drop(peer) }
+        }
+        peer.deadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.handshakeDeadline, execute: deadline)
 
         connection.stateUpdateHandler = { [weak self, weak peer] state in
             DispatchQueue.main.async {
@@ -200,10 +214,21 @@ final class CartServer: ObservableObject {
             }
             do {
                 let responses = try peer.machine.handle(message)
-                if case .established = peer.machine.state, peer.phoneToCart == nil {
-                    // A lost session write must not lock the bound phone out, so repair it before acking.
-                    reconcileBinding()
+                switch peer.machine.state {
+                case .established(let peerID) where peer.phoneToCart == nil:
+                    // A lost session write must not lock the bound phone out, and a binding that cannot
+                    // be repaired must not be acked: refuse instead of reaching established.
+                    guard reconcileBinding(for: peerID) else {
+                        fail(peer, code: .internalError, message: "could not persist pairing")
+                        return
+                    }
+                    clearHandshakeDeadline(peer)
                     deriveStreams(peer)
+                case .awaitingCartConfirmation:
+                    // A phone waiting on a human is not a stuck socket, so the deadline stops here too.
+                    clearHandshakeDeadline(peer)
+                default:
+                    break
                 }
                 sendPlain(responses, to: peer)
             } catch let error as CartHandshakeError {
@@ -296,6 +321,7 @@ final class CartServer: ObservableObject {
         }
         pairingError = nil
         liveInvitation = nil
+        clearHandshakeDeadline(peer)
         deriveStreams(peer)
         sendPlain(peer.machine.confirmPairing(), to: peer)
         publishState()
@@ -376,18 +402,23 @@ final class CartServer: ObservableObject {
         } else {
             peer.connection.cancel()
         }
+        clearHandshakeDeadline(peer)
         peerSessions.removeValue(forKey: peer.id)
         publishState()
     }
 
     private func drop(_ peer: PeerSession) {
         peer.connection.cancel()
+        clearHandshakeDeadline(peer)
         peerSessions.removeValue(forKey: peer.id)
         publishState()
     }
 
     private func dropAll() {
-        for peer in peerSessions.values { peer.connection.cancel() }
+        for peer in peerSessions.values {
+            peer.connection.cancel()
+            clearHandshakeDeadline(peer)
+        }
         peerSessions.removeAll()
         publishState()
     }
@@ -399,19 +430,29 @@ final class CartServer: ObservableObject {
 
     // MARK: - Binding
 
-    /// The Keychain credential is the durable truth after a confirmation. If the session write that
-    /// belongs with it was lost (or the process died between the two), repair the binding here:
-    /// otherwise the bound phone reconnects and is acked into a session that does not name it.
-    private func reconcileBinding() {
+    /// A stored credential only counts for this binding when it names the peer that just proved
+    /// itself, and the session must name that peer too. A missing session binding is repaired here;
+    /// a binding to someone else, or a repair that cannot be written, is refused so no ack promises
+    /// a session the cart does not have.
+    private func reconcileBinding(for peerID: UUID) -> Bool {
         guard let repository = sessionRepository, let session,
-              let credential = credentialStore.load(),
-              session.counterpartPeerID != credential.peerID else { return }
+              let credential = credentialStore.load(), credential.peerID == peerID else { return false }
+        if session.counterpartPeerID == peerID { return true }
+        guard session.counterpartPeerID == nil else { return false }
         do {
-            try repository.update(session, revision: session.revision, lifecycleState: session.lifecycleState, counterpartPeerID: credential.peerID)
+            try repository.update(session, revision: session.revision, lifecycleState: session.lifecycleState, counterpartPeerID: peerID)
             pairingError = nil
+            return true
         } catch {
             pairingError = "Could not restore the paired phone on the session."
+            return false
         }
+    }
+
+    /// Stops the handshake deadline once the peer is established or waiting on a human.
+    private func clearHandshakeDeadline(_ peer: PeerSession) {
+        peer.deadline?.cancel()
+        peer.deadline = nil
     }
 
     /// Publishes handshake state rather than socket state: the UI never claims a phone that has not proved itself.
@@ -453,6 +494,10 @@ private final class PeerSession {
     let id = UUID()
     let connection: NWConnection
     var machine: CartConnectionMachine
+    /// True when this connection may only pair through the QR that is on screen right now.
+    let isQRPeer: Bool
+    /// Cancels the connection if the handshake does not finish in time; cleared once it does.
+    var deadline: DispatchWorkItem?
     var messageDecoder = CartMessageFrameDecoder()
     var sealedDecoder = CartSealedFrameDecoder()
     var challenge: CartChallenge?
@@ -463,8 +508,9 @@ private final class PeerSession {
     var phoneToCart: CartAuthenticatedStream?
     var cartToPhone: CartAuthenticatedStream?
 
-    init(connection: NWConnection, machine: CartConnectionMachine) {
+    init(connection: NWConnection, machine: CartConnectionMachine, isQRPeer: Bool) {
         self.connection = connection
         self.machine = machine
+        self.isQRPeer = isQRPeer
     }
 }

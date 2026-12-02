@@ -40,11 +40,19 @@ final class CompanionClient: ObservableObject {
     private var hello: CartHello?
     private var phoneToCart: CartAuthenticatedStream?
     private var cartToPhone: CartAuthenticatedStream?
-    /// The credential this attempt wrote, and the one it replaced, so a failed handshake can put
-    /// the Keychain back exactly as it found it.
-    private var attemptCredential: PairingCredential?
-    private var credentialBeforeAttempt: PairingCredential?
-    private var credentialWriteFailed = false
+    /// The credential this attempt wrote, and what it replaced, kept until the attempt settles so a
+    /// rollback is all or nothing. Also records whether the hello went out, because a hello that may
+    /// have reached the cart means the cart may have committed.
+    private struct ProvisionalPairing {
+        let credential: PairingCredential
+        let credentialBefore: PairingCredential?
+        let cartPeerBefore: UUID?
+        var helloWasSent = false
+    }
+    private var provisional: ProvisionalPairing?
+    /// The cart identity this attempt is pairing with, written before the hello so a crash between
+    /// the hello and the ack leaves a pair that can still reconnect.
+    private var attemptCartPeerID: UUID?
 
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
@@ -200,9 +208,13 @@ final class CompanionClient: ObservableObject {
                 challenge = value
                 let newMachine = makeMachine(for: value)
                 machine = newMachine
-                // Written before the hello goes out: a lost ack or a crash after the cart confirmed
-                // must not leave a bound cart and a phone that cannot recover.
-                prepareCredential(for: newMachine)
+                // Persisted before the hello goes out, so a lost ack or a crash after the cart
+                // confirmed cannot leave a bound cart and a phone that cannot recover. A phone that
+                // cannot remember the pairing must not tell the cart it is pairing.
+                guard preparePairing(for: newMachine) else {
+                    failAttempt(pairingError ?? "Could not store the pairing credential.", attempt: attempt)
+                    return
+                }
             }
             guard var active = machine else {
                 failAttempt("The cart sent an unexpected reply.", attempt: attempt)
@@ -216,6 +228,7 @@ final class CompanionClient: ObservableObject {
                 }
                 sendPlain(responses, attempt: attempt)
                 guard isCurrent(attempt) else { return }
+                if hello != nil { provisional?.helloWasSent = true }
                 if case .established = active.state { establish() }
             } catch let error as CartHandshakeError {
                 failAttempt(error == .expired ? "This pairing code has expired." : "The cart rejected the pairing.", attempt: attempt)
@@ -259,72 +272,76 @@ final class CompanionClient: ObservableObject {
         // A scanned QR pairs anew with the invitation secret; only a reconnect signs with the
         // stored credential, which also tells the cart which peer is returning.
         let credential = invitation == nil ? credentialStore.load() : nil
+        let cartPeerID = invitation?.cartPeerID ?? boundCartPeerID ?? challenge.cartPeerID
+        attemptCartPeerID = cartPeerID
         return CartConnectionMachine(
             role: .phone,
             sessionID: challenge.sessionID,
-            cartPeerID: invitation?.cartPeerID ?? boundCartPeerID ?? challenge.cartPeerID,
+            cartPeerID: cartPeerID,
             invitation: invitation,
             credential: credential,
             peerID: credential?.peerID
         )
     }
 
-    /// Writes the credential the cart is about to confirm, before the hello is sent. Remembers what
-    /// was stored first so a failed handshake only ever undoes this attempt's own write.
-    private func prepareCredential(for active: CartConnectionMachine) {
-        guard attemptCredential == nil, credentialBeforeAttempt == nil else { return }
+    /// Writes the provisional credential and the cart it belongs to before the hello is sent.
+    /// False means the phone cannot remember this pairing, so the cart must not be told about it.
+    private func preparePairing(for active: CartConnectionMachine) -> Bool {
+        guard provisional == nil else { return true }
         let existing = credentialStore.load()
-        guard let secret = invitation?.secret ?? existing?.secret else { return }
-        credentialBeforeAttempt = existing
+        guard let secret = invitation?.secret ?? existing?.secret, let cartPeerID = attemptCartPeerID else {
+            pairingError = "Could not store the pairing credential."
+            return false
+        }
         let credential = PairingCredential(peerID: active.peerID, secret: secret)
         do {
             try credentialStore.save(credential)
-            attemptCredential = credential
-            credentialWriteFailed = false
         } catch {
-            credentialWriteFailed = true
             pairingError = "Could not store the pairing credential."
+            return false
         }
+        // Both halves are written before the hello: a crash after it must not split them.
+        provisional = ProvisionalPairing(credential: credential, credentialBefore: existing, cartPeerBefore: boundCartPeerID)
+        boundCartPeerID = cartPeerID
+        return true
     }
 
-    /// A verified ack means the cart holds the same secret, so the binding is worth keeping.
+    /// A verified ack means the cart holds the same secret, so the provisional write becomes the record.
     private func establish() {
-        guard let active = machine, case .established(let cartPeerID) = active.state else { return }
-        guard !credentialWriteFailed, attemptCredential != nil else {
+        guard let active = machine, case .established = active.state else { return }
+        guard let provisional else {
             // Without a stored credential the phone cannot come back, so it must not claim the cart either.
             pairingError = "Could not store the pairing credential."
             return
         }
-        deriveStreams()
-        boundCartPeerID = cartPeerID
-        attemptCredential = nil
-        credentialBeforeAttempt = nil
+        deriveStreams(using: provisional.credential.secret)
+        self.provisional = nil
         isConnected = true
     }
 
-    /// Undoes only a credential this attempt wrote, and only while the handshake is unproven.
-    private func rollbackCredential() {
-        defer {
-            attemptCredential = nil
-            credentialBeforeAttempt = nil
-            credentialWriteFailed = false
-        }
-        guard attemptCredential != nil, !isConnected else { return }
+    /// Settles a provisional write before the attempt state is cleared. A standalone failure can be
+    /// undone; anything that may have reached the cart is kept as is, both halves together, and the
+    /// authenticated reconnect decides the outcome.
+    private func settleProvisional() {
+        guard let provisional else { return }
+        defer { self.provisional = nil }
+        guard !provisional.helloWasSent, !isConnected else { return }
         do {
-            if let credentialBeforeAttempt {
-                try credentialStore.save(credentialBeforeAttempt)
+            if let before = provisional.credentialBefore {
+                try credentialStore.save(before)
             } else {
                 try credentialStore.delete()
             }
         } catch {
             pairingError = "Could not undo the pairing credential."
         }
+        boundCartPeerID = provisional.cartPeerBefore
     }
 
     /// Phone frames are keyed by the phone's salt, cart frames by the cart's: each direction has
     /// its own derived key. The machine has already checked both salts are 32 bytes.
-    private func deriveStreams() {
-        guard phoneToCart == nil, let hello, let challenge, let secret = attemptCredential?.secret else { return }
+    private func deriveStreams(using secret: Data) {
+        guard phoneToCart == nil, let hello, let challenge else { return }
         phoneToCart = try? CartAuthenticatedStream(invitationSecret: secret, connectionSalt: hello.phoneSalt, direction: .phoneToCart)
         cartToPhone = try? CartAuthenticatedStream(invitationSecret: secret, connectionSalt: challenge.cartSalt, direction: .cartToPhone)
     }
@@ -344,15 +361,17 @@ final class CompanionClient: ObservableObject {
         }
     }
 
-    /// Ends the attempt that produced this callback: rolls back an unproven credential write, then
-    /// tears the transport down. Stale attempts are ignored.
+    /// Ends the attempt that produced this callback. The transport settles the provisional write
+    /// before it clears the attempt state, and stale attempts are ignored.
     private func failAttempt(_ message: String?, attempt: UUID) {
         guard isCurrent(attempt) else { return }
-        rollbackCredential()
         resetTransport(message: message)
     }
 
     private func resetTransport(message: String?) {
+        // Settle first: clearing attempt state without settling would pair a provisional write with
+        // the next attempt's or an older remembered cart.
+        settleProvisional()
         connection?.stateUpdateHandler = nil
         connection?.cancel()
         connection = nil
@@ -367,9 +386,7 @@ final class CompanionClient: ObservableObject {
         phoneToCart = nil
         cartToPhone = nil
         invitation = nil
-        attemptCredential = nil
-        credentialBeforeAttempt = nil
-        credentialWriteFailed = false
+        attemptCartPeerID = nil
         isConnected = false
         if let message { pairingError = message }
     }
