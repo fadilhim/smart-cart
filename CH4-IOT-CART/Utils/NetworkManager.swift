@@ -19,6 +19,9 @@ final class CompanionClient: ObservableObject {
     @Published private(set) var pairingError: String?
 
     @Published var shoppingListItems: [ShoppingListItem] = []
+    /// The cart's last published state. The cart sends it right after every establishment, so a reconnect
+    /// shows the cart without waiting for the next change.
+    @Published private(set) var cartSnapshot: CartSnapshot?
 
     var browser: NWBrowser?
     var connection: NWConnection?
@@ -34,8 +37,9 @@ final class CompanionClient: ObservableObject {
     private var invitation: PairingInvitation?
     // Shopping-list sync and the language preference move to the authenticated command channel in slice 2.
     private var machine: CartConnectionMachine?
-    private var messageDecoder = CartMessageFrameDecoder()
-    private var sealedDecoder = CartSealedFrameDecoder()
+    /// Splits reads into outer frames without reading their payloads, so one read can hold a plaintext ack
+    /// followed by the cart's first sealed snapshot.
+    private var frameDecoder = CartOuterFrameDecoder()
     private var challenge: CartChallenge?
     private var hello: CartHello?
     private var phoneToCart: CartAuthenticatedStream?
@@ -183,86 +187,95 @@ final class CompanionClient: ObservableObject {
         }
     }
 
-    /// Plaintext frames carry the handshake only; once the streams exist every frame is sealed.
+    /// One outer frame per step. Plaintext frames carry the handshake only, and the frame that establishes
+    /// switches the rest of the same read to sealed decoding: the cart confirms and publishes the cart back to
+    /// back, so reading a whole read as one kind would misparse whichever frames came second.
     private func receive(_ data: Data, attempt: UUID) {
         guard isCurrent(attempt) else { return }
-        if cartToPhone != nil {
-            receiveSealed(data, attempt: attempt)
-        } else {
-            receivePlaintext(data, attempt: attempt)
-        }
-    }
-
-    private func receivePlaintext(_ data: Data, attempt: UUID) {
-        let messages: [CartProtocolMessage]
-        do {
-            messages = try messageDecoder.feed(data)
-        } catch {
-            failAttempt("The cart sent an unreadable reply.", attempt: attempt)
-            return
-        }
-
-        for message in messages {
-            if case .challenge(let value) = message, machine == nil {
-                // The cart names the session in its challenge, so the phone needs no stored session id.
-                challenge = value
-                let newMachine = makeMachine(for: value)
-                machine = newMachine
-                // Persisted before the hello goes out, so a lost ack or a crash after the cart
-                // confirmed cannot leave a bound cart and a phone that cannot recover. A phone that
-                // cannot remember the pairing must not tell the cart it is pairing.
-                guard preparePairing(for: newMachine) else {
-                    failAttempt(pairingError ?? "Could not store the pairing credential.", attempt: attempt)
-                    return
-                }
-            }
-            guard var active = machine else {
-                failAttempt("The cart sent an unexpected reply.", attempt: attempt)
-                return
-            }
-            do {
-                let responses = try active.handle(message)
-                machine = active
-                for response in responses {
-                    if case .hello(let value) = response { hello = value }
-                }
-                sendPlain(responses, attempt: attempt)
-                guard isCurrent(attempt) else { return }
-                if hello != nil { provisional?.helloWasSent = true }
-                if case .established = active.state { establish() }
-            } catch let error as CartHandshakeError {
-                failAttempt(error == .expired ? "This pairing code has expired." : "The cart rejected the pairing.", attempt: attempt)
-                return
-            } catch {
-                failAttempt("The cart sent an unreadable reply.", attempt: attempt)
-                return
-            }
-        }
-    }
-
-    private func receiveSealed(_ data: Data, attempt: UUID) {
         let frames: [Data]
         do {
-            frames = try sealedDecoder.feed(data)
+            frames = try frameDecoder.feed(data)
         } catch {
             failAttempt("The cart sent an unreadable frame.", attempt: attempt)
             return
         }
         for frame in frames {
-            do {
-                // Authenticated and replay-checked. Cart commands arrive here in slice 2; a
-                // remote error is the one sealed message this slice acts on.
-                guard let plaintext = try cartToPhone?.open(frame) else { continue }
-                for message in try messageDecoder.feed(plaintext) {
-                    if case .error(let remote) = message {
-                        failAttempt(remote.message, attempt: attempt)
-                        return
-                    }
-                }
-            } catch {
-                failAttempt("The cart connection failed authentication.", attempt: attempt)
+            guard isCurrent(attempt) else { return }
+            if cartToPhone != nil {
+                receiveSealed(frame, attempt: attempt)
+            } else {
+                receivePlaintext(frame, attempt: attempt)
+            }
+        }
+    }
+
+    private func receivePlaintext(_ frame: Data, attempt: UUID) {
+        let message: CartProtocolMessage
+        do {
+            message = try CartMessageFraming.decodeBody(frame)
+        } catch {
+            failAttempt("The cart sent an unreadable reply.", attempt: attempt)
+            return
+        }
+        if case .challenge(let value) = message, machine == nil {
+            // The cart names the session in its challenge, so the phone needs no stored session id.
+            challenge = value
+            let newMachine = makeMachine(for: value)
+            machine = newMachine
+            // Persisted before the hello goes out, so a lost ack or a crash after the cart
+            // confirmed cannot leave a bound cart and a phone that cannot recover. A phone that
+            // cannot remember the pairing must not tell the cart it is pairing.
+            guard preparePairing(for: newMachine) else {
+                failAttempt(pairingError ?? "Could not store the pairing credential.", attempt: attempt)
                 return
             }
+        }
+        guard var active = machine else {
+            failAttempt("The cart sent an unexpected reply.", attempt: attempt)
+            return
+        }
+        do {
+            let responses = try active.handle(message)
+            machine = active
+            for response in responses {
+                if case .hello(let value) = response { hello = value }
+            }
+            sendPlain(responses, attempt: attempt)
+            guard isCurrent(attempt) else { return }
+            if hello != nil { provisional?.helloWasSent = true }
+            if case .established = active.state { establish() }
+        } catch let error as CartHandshakeError {
+            failAttempt(error == .expired ? "This pairing code has expired." : "The cart rejected the pairing.", attempt: attempt)
+        } catch {
+            failAttempt("The cart sent an unreadable reply.", attempt: attempt)
+        }
+    }
+
+    private func receiveSealed(_ frame: Data, attempt: UUID) {
+        let plaintext: Data
+        do {
+            // Authenticated and replay-checked; the stream only advances a counter on success.
+            guard let opened = try cartToPhone?.open(frame) else { return }
+            plaintext = opened
+        } catch {
+            failAttempt("The cart connection failed authentication.", attempt: attempt)
+            return
+        }
+        let message: CartProtocolMessage
+        do {
+            message = try CartMessageFraming.decode(plaintext)
+        } catch {
+            failAttempt("The cart sent an unreadable frame.", attempt: attempt)
+            return
+        }
+        switch message {
+        case .snapshot(let snapshot):
+            cartSnapshot = snapshot
+        case .error(let remote):
+            failAttempt(remote.message, attempt: attempt)
+        default:
+            // Only the cart's snapshots and remote errors travel sealed today.
+            failAttempt("The cart sent an unexpected reply.", attempt: attempt)
         }
     }
 
@@ -316,6 +329,9 @@ final class CompanionClient: ObservableObject {
         }
         deriveStreams(using: provisional.credential.secret)
         self.provisional = nil
+        // The cart publishes its cart on the sealed stream right after the ack, so whatever a previous
+        // connection showed is stale from here on.
+        cartSnapshot = nil
         isConnected = true
     }
 
@@ -379,14 +395,14 @@ final class CompanionClient: ObservableObject {
         browser = nil
         attemptID = nil
         machine = nil
-        messageDecoder = CartMessageFrameDecoder()
-        sealedDecoder = CartSealedFrameDecoder()
+        frameDecoder = CartOuterFrameDecoder()
         challenge = nil
         hello = nil
         phoneToCart = nil
         cartToPhone = nil
         invitation = nil
         attemptCartPeerID = nil
+        cartSnapshot = nil
         isConnected = false
         if let message { pairingError = message }
     }
