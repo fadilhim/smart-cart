@@ -57,6 +57,8 @@ final class CartServer: ObservableObject {
         self.session = session
         self.sessionRepository = repository
         invitationStore = PairingInvitationStore(sessionID: session.sessionID, boundPeerID: session.counterpartPeerID)
+        reconcileBinding()
+        publishState()
     }
 
     // MARK: - Invitations
@@ -122,10 +124,13 @@ final class CartServer: ObservableObject {
             credential: credentialStore.load(),
             revision: UInt64(max(session.revision, 0))
         ))
+        // Hold the peer from here on: the callbacks below capture it weakly, so without this the
+        // attempt would be released before `.ready` and the challenge would never be sent.
+        peerSessions[peer.id] = peer
 
         connection.stateUpdateHandler = { [weak self, weak peer] state in
             DispatchQueue.main.async {
-                guard let self, let peer else { return }
+                guard let self, let peer, self.peerSessions[peer.id] === peer else { return }
                 switch state {
                 case .ready:
                     self.handleReady(peer)
@@ -152,11 +157,13 @@ final class CartServer: ObservableObject {
     }
 
     private func receiveLoop(_ peer: PeerSession) {
+        // Scoped to this exact attempt: a dropped connection's callback must not touch its replacement.
+        guard peerSessions[peer.id] === peer else { return }
         peer.connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self, weak peer] data, _, isComplete, error in
             DispatchQueue.main.async {
-                guard let self, let peer else { return }
+                guard let self, let peer, self.peerSessions[peer.id] === peer else { return }
                 if let data, !data.isEmpty { self.receive(data, from: peer) }
-                if self.peerSessions[peer.id] == nil { return }
+                guard self.peerSessions[peer.id] === peer else { return }
                 if isComplete || error != nil {
                     self.drop(peer)
                 } else {
@@ -193,7 +200,11 @@ final class CartServer: ObservableObject {
             }
             do {
                 let responses = try peer.machine.handle(message)
-                if case .established = peer.machine.state, peer.phoneToCart == nil { deriveStreams(peer) }
+                if case .established = peer.machine.state, peer.phoneToCart == nil {
+                    // A lost session write must not lock the bound phone out, so repair it before acking.
+                    reconcileBinding()
+                    deriveStreams(peer)
+                }
                 sendPlain(responses, to: peer)
             } catch let error as CartHandshakeError {
                 fail(peer, code: error == .expired ? .expired : .unauthorized, message: "handshake rejected")
@@ -265,8 +276,21 @@ final class CartServer: ObservableObject {
             // Burn the QR first: it must never pair a second phone, even if a later write fails.
             try invitationStore?.consume(hello, cartSalt: challenge.cartSalt)
             try credentialStore.save(PairingCredential(peerID: peerID, secret: secret))
+        } catch {
+            fail(peer, code: .internalError, message: "could not persist pairing")
+            return
+        }
+        do {
             try repository.update(session, revision: session.revision, lifecycleState: session.lifecycleState, counterpartPeerID: peerID)
         } catch {
+            // Without the session binding the credential must not survive either, or the next reconnect
+            // would ack a phone the session does not name. The machine had no credential, so this only
+            // removes the one this confirmation just wrote.
+            do {
+                try credentialStore.delete()
+            } catch {
+                pairingError = "Could not undo the pairing credential."
+            }
             fail(peer, code: .internalError, message: "could not persist pairing")
             return
         }
@@ -352,6 +376,23 @@ final class CartServer: ObservableObject {
     /// The phone that is waiting for a decision, if any.
     private func pendingPeer() -> PeerSession? {
         peerSessions.values.first { if case .awaitingCartConfirmation = $0.machine.state { true } else { false } }
+    }
+
+    // MARK: - Binding
+
+    /// The Keychain credential is the durable truth after a confirmation. If the session write that
+    /// belongs with it was lost (or the process died between the two), repair the binding here:
+    /// otherwise the bound phone reconnects and is acked into a session that does not name it.
+    private func reconcileBinding() {
+        guard let repository = sessionRepository, let session,
+              let credential = credentialStore.load(),
+              session.counterpartPeerID != credential.peerID else { return }
+        do {
+            try repository.update(session, revision: session.revision, lifecycleState: session.lifecycleState, counterpartPeerID: credential.peerID)
+            pairingError = nil
+        } catch {
+            pairingError = "Could not restore the paired phone on the session."
+        }
     }
 
     /// Publishes handshake state rather than socket state: the UI never claims a phone that has not proved itself.

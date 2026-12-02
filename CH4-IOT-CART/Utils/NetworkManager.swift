@@ -28,6 +28,9 @@ final class CompanionClient: ObservableObject {
     /// The cart this phone is bound to, remembered so a reconnect needs no QR.
     private static let boundCartDefaultsKey = "smartcart_bound_cart_id"
 
+    /// Identity of the current attempt. Every async callback checks it, so a cancelled attempt can
+    /// never read, send on, or drop the connection that replaced it.
+    private var attemptID: UUID?
     private var invitation: PairingInvitation?
     // Shopping-list sync and the language preference move to the authenticated command channel in slice 2.
     private var machine: CartConnectionMachine?
@@ -37,6 +40,11 @@ final class CompanionClient: ObservableObject {
     private var hello: CartHello?
     private var phoneToCart: CartAuthenticatedStream?
     private var cartToPhone: CartAuthenticatedStream?
+    /// The credential this attempt wrote, and the one it replaced, so a failed handshake can put
+    /// the Keychain back exactly as it found it.
+    private var attemptCredential: PairingCredential?
+    private var credentialBeforeAttempt: PairingCredential?
+    private var credentialWriteFailed = false
 
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
@@ -44,10 +52,16 @@ final class CompanionClient: ObservableObject {
 
     // MARK: - Pairing
 
+    /// True when a stored credential and the remembered cart make a QR-free reconnect possible.
+    /// Also false while an attempt is live, so the action is never offered mid-handshake.
+    var canReconnect: Bool {
+        !isConnected && connection == nil && browser == nil && boundCartPeerID != nil && credentialStore.load() != nil
+    }
+
     /// Starts the handshake. Pass the scanned invitation to pair, or nil to reconnect with the
     /// credential from the last pairing. Both paths run the same challenge-response.
     func startPairing(with invitation: PairingInvitation? = nil) {
-        dropConnection(message: nil)
+        resetTransport(message: nil)
         pairingError = nil
         self.invitation = invitation
 
@@ -59,12 +73,21 @@ final class CompanionClient: ObservableObject {
             pairingError = "Scan the cart's QR code to pair."
             return
         }
-        browse(for: cartPeerID)
+        let attempt = UUID()
+        attemptID = attempt
+        browse(for: cartPeerID, attempt: attempt)
+    }
+
+    /// Reconnects at most once per screen appearance, and only when a credential and the remembered
+    /// cart exist. It never retries by itself, so a cart that is off stays off.
+    func reconnectIfPaired() {
+        guard !isConnected, connection == nil, browser == nil, canReconnect else { return }
+        startPairing()
     }
 
     /// Drops the connection but keeps the credential, so reconnecting needs no QR.
     func disconnect() {
-        dropConnection(message: nil)
+        resetTransport(message: nil)
     }
 
     private var boundCartPeerID: UUID? {
@@ -77,9 +100,13 @@ final class CompanionClient: ObservableObject {
         }
     }
 
+    private func isCurrent(_ attempt: UUID) -> Bool {
+        attemptID == attempt
+    }
+
     // MARK: - Transport
 
-    private func browse(for cartPeerID: UUID) {
+    private func browse(for cartPeerID: UUID, attempt: UUID) {
         let params = NWParameters.tcp
         params.includePeerToPeer = true
 
@@ -93,10 +120,10 @@ final class CompanionClient: ObservableObject {
 
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             DispatchQueue.main.async {
-                guard let self, self.connection == nil else { return }
+                guard let self, self.isCurrent(attempt), self.connection == nil else { return }
                 for result in results {
                     if case .service(let name, _, _, _) = result.endpoint, name == serviceName {
-                        self.connect(to: result.endpoint)
+                        self.connect(to: result.endpoint, attempt: attempt)
                         self.browser?.cancel()
                         self.browser = nil
                         break
@@ -109,21 +136,21 @@ final class CompanionClient: ObservableObject {
         browser.start(queue: .main)
     }
 
-    private func connect(to endpoint: NWEndpoint) {
+    private func connect(to endpoint: NWEndpoint, attempt: UUID) {
         let connection = NWConnection(to: endpoint, using: .tcp)
         self.connection = connection
 
-        connection.stateUpdateHandler = { [weak self, weak connection] state in
+        connection.stateUpdateHandler = { [weak self] state in
             DispatchQueue.main.async {
-                guard let self, let connection, self.connection === connection else { return }
+                guard let self, self.isCurrent(attempt) else { return }
                 switch state {
                 case .ready:
                     // The phone never speaks first: the cart's challenge opens the handshake.
-                    self.receiveLoop()
+                    self.receiveLoop(attempt: attempt)
                 case .failed:
-                    self.dropConnection(message: "Could not reach the cart.")
+                    self.failAttempt("Could not reach the cart.", attempt: attempt)
                 case .cancelled:
-                    self.dropConnection(message: nil)
+                    self.failAttempt(nil, attempt: attempt)
                 default:
                     break
                 }
@@ -132,35 +159,38 @@ final class CompanionClient: ObservableObject {
         connection.start(queue: .main)
     }
 
-    private func receiveLoop() {
-        connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+    private func receiveLoop(attempt: UUID) {
+        guard isCurrent(attempt), let connection else { return }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             DispatchQueue.main.async {
-                guard let self else { return }
-                if let data, !data.isEmpty { self.receive(data) }
+                guard let self, self.isCurrent(attempt) else { return }
+                if let data, !data.isEmpty { self.receive(data, attempt: attempt) }
+                guard self.isCurrent(attempt) else { return }
                 if isComplete || error != nil {
-                    self.dropConnection(message: "The cart disconnected.")
+                    self.failAttempt("The cart disconnected.", attempt: attempt)
                 } else {
-                    self.receiveLoop()
+                    self.receiveLoop(attempt: attempt)
                 }
             }
         }
     }
 
     /// Plaintext frames carry the handshake only; once the streams exist every frame is sealed.
-    private func receive(_ data: Data) {
+    private func receive(_ data: Data, attempt: UUID) {
+        guard isCurrent(attempt) else { return }
         if cartToPhone != nil {
-            receiveSealed(data)
+            receiveSealed(data, attempt: attempt)
         } else {
-            receivePlaintext(data)
+            receivePlaintext(data, attempt: attempt)
         }
     }
 
-    private func receivePlaintext(_ data: Data) {
+    private func receivePlaintext(_ data: Data, attempt: UUID) {
         let messages: [CartProtocolMessage]
         do {
             messages = try messageDecoder.feed(data)
         } catch {
-            dropConnection(message: "The cart sent an unreadable reply.")
+            failAttempt("The cart sent an unreadable reply.", attempt: attempt)
             return
         }
 
@@ -168,10 +198,14 @@ final class CompanionClient: ObservableObject {
             if case .challenge(let value) = message, machine == nil {
                 // The cart names the session in its challenge, so the phone needs no stored session id.
                 challenge = value
-                machine = makeMachine(for: value)
+                let newMachine = makeMachine(for: value)
+                machine = newMachine
+                // Written before the hello goes out: a lost ack or a crash after the cart confirmed
+                // must not leave a bound cart and a phone that cannot recover.
+                prepareCredential(for: newMachine)
             }
             guard var active = machine else {
-                dropConnection(message: "The cart sent an unexpected reply.")
+                failAttempt("The cart sent an unexpected reply.", attempt: attempt)
                 return
             }
             do {
@@ -180,24 +214,25 @@ final class CompanionClient: ObservableObject {
                 for response in responses {
                     if case .hello(let value) = response { hello = value }
                 }
-                sendPlain(responses)
+                sendPlain(responses, attempt: attempt)
+                guard isCurrent(attempt) else { return }
                 if case .established = active.state { establish() }
             } catch let error as CartHandshakeError {
-                dropConnection(message: error == .expired ? "This pairing code has expired." : "The cart rejected the pairing.")
+                failAttempt(error == .expired ? "This pairing code has expired." : "The cart rejected the pairing.", attempt: attempt)
                 return
             } catch {
-                dropConnection(message: "The cart sent an unreadable reply.")
+                failAttempt("The cart sent an unreadable reply.", attempt: attempt)
                 return
             }
         }
     }
 
-    private func receiveSealed(_ data: Data) {
+    private func receiveSealed(_ data: Data, attempt: UUID) {
         let frames: [Data]
         do {
             frames = try sealedDecoder.feed(data)
         } catch {
-            dropConnection(message: "The cart sent an unreadable frame.")
+            failAttempt("The cart sent an unreadable frame.", attempt: attempt)
             return
         }
         for frame in frames {
@@ -207,12 +242,12 @@ final class CompanionClient: ObservableObject {
                 guard let plaintext = try cartToPhone?.open(frame) else { continue }
                 for message in try messageDecoder.feed(plaintext) {
                     if case .error(let remote) = message {
-                        dropConnection(message: remote.message)
+                        failAttempt(remote.message, attempt: attempt)
                         return
                     }
                 }
             } catch {
-                dropConnection(message: "The cart connection failed authentication.")
+                failAttempt("The cart connection failed authentication.", attempt: attempt)
                 return
             }
         }
@@ -234,37 +269,73 @@ final class CompanionClient: ObservableObject {
         )
     }
 
+    /// Writes the credential the cart is about to confirm, before the hello is sent. Remembers what
+    /// was stored first so a failed handshake only ever undoes this attempt's own write.
+    private func prepareCredential(for active: CartConnectionMachine) {
+        guard attemptCredential == nil, credentialBeforeAttempt == nil else { return }
+        let existing = credentialStore.load()
+        guard let secret = invitation?.secret ?? existing?.secret else { return }
+        credentialBeforeAttempt = existing
+        let credential = PairingCredential(peerID: active.peerID, secret: secret)
+        do {
+            try credentialStore.save(credential)
+            attemptCredential = credential
+            credentialWriteFailed = false
+        } catch {
+            credentialWriteFailed = true
+            pairingError = "Could not store the pairing credential."
+        }
+    }
+
     /// A verified ack means the cart holds the same secret, so the binding is worth keeping.
     private func establish() {
         guard let active = machine, case .established(let cartPeerID) = active.state else { return }
-        deriveStreams()
-        let secret = invitation?.secret ?? credentialStore.load()?.secret
-        if let secret {
-            do {
-                try credentialStore.save(PairingCredential(peerID: active.peerID, secret: secret))
-            } catch {
-                pairingError = "Could not store the pairing credential."
-            }
+        guard !credentialWriteFailed, attemptCredential != nil else {
+            // Without a stored credential the phone cannot come back, so it must not claim the cart either.
+            pairingError = "Could not store the pairing credential."
+            return
         }
+        deriveStreams()
         boundCartPeerID = cartPeerID
+        attemptCredential = nil
+        credentialBeforeAttempt = nil
         isConnected = true
+    }
+
+    /// Undoes only a credential this attempt wrote, and only while the handshake is unproven.
+    private func rollbackCredential() {
+        defer {
+            attemptCredential = nil
+            credentialBeforeAttempt = nil
+            credentialWriteFailed = false
+        }
+        guard attemptCredential != nil, !isConnected else { return }
+        do {
+            if let credentialBeforeAttempt {
+                try credentialStore.save(credentialBeforeAttempt)
+            } else {
+                try credentialStore.delete()
+            }
+        } catch {
+            pairingError = "Could not undo the pairing credential."
+        }
     }
 
     /// Phone frames are keyed by the phone's salt, cart frames by the cart's: each direction has
     /// its own derived key. The machine has already checked both salts are 32 bytes.
     private func deriveStreams() {
-        guard phoneToCart == nil, let hello, let challenge else { return }
-        guard let secret = invitation?.secret ?? credentialStore.load()?.secret else { return }
+        guard phoneToCart == nil, let hello, let challenge, let secret = attemptCredential?.secret else { return }
         phoneToCart = try? CartAuthenticatedStream(invitationSecret: secret, connectionSalt: hello.phoneSalt, direction: .phoneToCart)
         cartToPhone = try? CartAuthenticatedStream(invitationSecret: secret, connectionSalt: challenge.cartSalt, direction: .cartToPhone)
     }
 
     // MARK: - Sending
 
-    private func sendPlain(_ messages: [CartProtocolMessage]) {
+    private func sendPlain(_ messages: [CartProtocolMessage], attempt: UUID) {
+        guard isCurrent(attempt) else { return }
         for message in messages {
             guard let data = try? CartMessageFraming.encode(message) else {
-                dropConnection(message: "Could not encode a reply.")
+                failAttempt("Could not encode a reply.", attempt: attempt)
                 return
             }
             connection?.send(content: data, completion: .contentProcessed { error in
@@ -273,12 +344,21 @@ final class CompanionClient: ObservableObject {
         }
     }
 
-    private func dropConnection(message: String?) {
+    /// Ends the attempt that produced this callback: rolls back an unproven credential write, then
+    /// tears the transport down. Stale attempts are ignored.
+    private func failAttempt(_ message: String?, attempt: UUID) {
+        guard isCurrent(attempt) else { return }
+        rollbackCredential()
+        resetTransport(message: message)
+    }
+
+    private func resetTransport(message: String?) {
         connection?.stateUpdateHandler = nil
         connection?.cancel()
         connection = nil
         browser?.cancel()
         browser = nil
+        attemptID = nil
         machine = nil
         messageDecoder = CartMessageFrameDecoder()
         sealedDecoder = CartSealedFrameDecoder()
@@ -287,6 +367,9 @@ final class CompanionClient: ObservableObject {
         phoneToCart = nil
         cartToPhone = nil
         invitation = nil
+        attemptCredential = nil
+        credentialBeforeAttempt = nil
+        credentialWriteFailed = false
         isConnected = false
         if let message { pairingError = message }
     }

@@ -1,4 +1,5 @@
 import SwiftUI
+import SharedLogic
 
 struct QRCodeScreen: View {
     @EnvironmentObject private var connectionManager: CartServer
@@ -6,6 +7,8 @@ struct QRCodeScreen: View {
     @State private var showGuestConfirmation = false
     /// The JSON the QR encodes. It carries the pairing secret, so it is never shown or logged as text.
     @State private var qrPayload: String?
+    /// Renews the displayed code shortly before it expires; cancelled when the screen goes away.
+    @State private var renewalTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -187,6 +190,8 @@ struct QRCodeScreen: View {
                 if connectionManager.isPaired {
                     Button(action: {
                         connectionManager.unpair()
+                        // The unpair revoked the code, so show a usable one straight away.
+                        renewInvitation()
                     }) {
                         Text("Unpair phone")
                             .font(.system(size: 15, weight: .medium))
@@ -198,9 +203,11 @@ struct QRCodeScreen: View {
             }
         }
         .onAppear {
-            issueInvitation()
+            renewInvitation()
         }
         .onDisappear {
+            renewalTask?.cancel()
+            renewalTask = nil
             qrPayload = nil
             connectionManager.revokeInvitation()
         }
@@ -215,14 +222,24 @@ struct QRCodeScreen: View {
             )
         }
     }
-    /// Renders a fresh 90s invitation. Each appearance gets a new one, so a screenshot of an old code is useless.
-    private func issueInvitation() {
+    /// Mints the code shown now, then schedules the next one shortly before this one expires so an
+    /// idle cart never shows a dead QR. Revoking first invalidates any handshake started on the old code.
+    private func renewInvitation() {
+        renewalTask?.cancel()
+        connectionManager.revokeInvitation()
         guard let invitation = connectionManager.makeInvitation(),
               let data = try? JSONEncoder().encode(invitation) else {
             qrPayload = nil
             return
         }
         qrPayload = String(decoding: data, as: UTF8.self)
+
+        let delay = max(invitation.expiresAt.timeIntervalSinceNow - 15, 0)
+        renewalTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            renewInvitation()
+        }
     }
 }
 

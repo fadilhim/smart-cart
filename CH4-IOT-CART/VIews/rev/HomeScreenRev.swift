@@ -167,6 +167,19 @@ struct HomeScreenRev: View {
                                 )
                                 .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
                             }
+
+                            // A credential and a known cart are enough to reconnect without a QR.
+                            if companion.canReconnect {
+                                Button(action: {
+                                    companion.reconnectIfPaired()
+                                }) {
+                                    Text("Reconnect to Cart")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundColor(.primaryGreen)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 44)
+                                }
+                            }
                         }
                         
                     }
@@ -182,6 +195,9 @@ struct HomeScreenRev: View {
             .environment(\.locale, currentLocale)
             .navigationDestination(isPresented: $navigateToScanner) {
                 QRScannerView(companion: companion)
+            }
+            .onAppear {
+                companion.reconnectIfPaired()
             }
         }
     }
