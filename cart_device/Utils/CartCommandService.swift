@@ -30,7 +30,8 @@ enum CartCommandServiceError: Error, LocalizedError {
         case .catalogUnavailable: "The product catalog could not be loaded."
         case .readFailed: "The cart could not be read."
         case .saveFailed: "The cart could not be saved."
-        case .legacyCartUnreadable: "The cart holds items this app cannot read. Reset the cart to continue."
+        case .legacyCartUnreadable(let rows):
+            "The cart holds items this app cannot read: \(rows.prefix(3).joined(separator: ", ")). Reset the cart to continue."
         case .invalidProductPrice: "A product price is not a valid rupiah amount."
         }
     }
@@ -109,12 +110,16 @@ final class CartCommandService {
 
     private let context: ModelContext
     private let sessionID: UUID
-    /// Set when the stored cart cannot be commanded at all, for example when legacy rows cannot be resolved to
-    /// catalog products. Every command then fails with this reason instead of writing a partial cart.
-    private let blockedReason: CartCommandServiceError?
+    /// Set only for problems a human has to decide about: legacy rows that cannot be represented as a cart. Every
+    /// command and every snapshot read then fails with this reason instead of showing a cart the cart does not
+    /// have. Transient storage failures are never cached here, because they clear on the next attempt.
+    private var blockedReason: CartCommandServiceError?
+    /// True until the rows that predate persisted lines have been adopted. A transient failure leaves this set, so
+    /// the next read or command tries again instead of leaving the cart unusable after storage recovers.
+    private var needsLegacyAdoption = true
 
-    /// Where a snapshot goes after each applied command. `HomeScreen` points this at the phone server; with
-    /// no publisher, or no peer connected, publishing is a no-op.
+    /// Where a snapshot goes after each applied command. `ContentView` points this at the phone server; with no
+    /// publisher, or no peer connected, publishing is a no-op.
     weak var publisher: (any CartSnapshotPublishing)?
 
     /// Fails when the cart has no active session, because there is then no cart to read or write.
@@ -125,9 +130,6 @@ final class CartCommandService {
         guard let session = try? context.fetch(descriptor).first else { return nil }
         self.context = context
         self.sessionID = session.sessionID
-        // A cart written before this service existed has rows but no lines. Adopting them here means the first
-        // command does not wipe a real cart.
-        self.blockedReason = Self.adoptLegacyCartRows(context: context, session: session)
     }
 
     // MARK: - Commands
@@ -139,7 +141,13 @@ final class CartCommandService {
     /// cart could not be read or saved; the stored cart still reads as it did before the command.
     @discardableResult
     func apply(_ kind: CartCommandKind) -> CartMutationResult {
-        if let blockedReason { return .failed(blockedReason) }
+        do {
+            try prepare()
+        } catch let error as CartCommandServiceError {
+            return .failed(error)
+        } catch {
+            return .failed(.readFailed(error))
+        }
 
         let loaded: LoadedCart
         do {
@@ -179,10 +187,12 @@ final class CartCommandService {
 
     /// The persisted cart as the phone sees it: lines in first-added order plus the revision.
     ///
-    /// Throws when the cart cannot be read, because an empty answer would be indistinguishable from an empty
-    /// cart and a caller that clears the cart line by line would report success on nothing.
+    /// Throws when the cart cannot be read or must not be commanded, because an empty answer would be
+    /// indistinguishable from an empty cart and a caller that clears the cart line by line would report success on
+    /// nothing while the rows it could not read are still there.
     func snapshot() throws -> CartSnapshot {
-        snapshotValue(of: try loadCart())
+        try prepare()
+        return snapshotValue(of: try loadCart())
     }
 
     private func snapshotValue(of cart: Cart) -> CartSnapshot {
@@ -193,59 +203,118 @@ final class CartCommandService {
         )
     }
 
+    /// Brings the stored cart up to date before a command or a read. There is nothing to do once the rows that
+    /// predate persisted lines have been adopted, so success also stops the work being attempted again.
+    ///
+    /// A semantic failure is kept in `blockedReason`, because the same rows would fail the same way and only a
+    /// human can decide what to do with them. A transient failure is returned for this call only and tried again
+    /// next time.
+    private func prepare() throws {
+        if let blockedReason { throw blockedReason }
+        guard needsLegacyAdoption else { return }
+        do {
+            try adoptLegacyCartRows()
+            needsLegacyAdoption = false
+        } catch let error as CartCommandServiceError {
+            if case .legacyCartUnreadable = error {
+                blockedReason = error
+                needsLegacyAdoption = false
+            }
+            throw error
+        }
+    }
+
     /// One-time adoption of a cart that predates persisted lines: the view rows become cart lines, in the order
     /// they were added, so the first command does not replace a real cart with only what it just touched.
     ///
-    /// A row that cannot be resolved to a catalog product blocks every command instead of being dropped, because
-    /// dropping it would silently delete part of the cart.
-    private static func adoptLegacyCartRows(context: ModelContext, session: CartSession) -> CartCommandServiceError? {
-        let activeSessionID = session.sessionID
+    /// The rows are turned into a candidate cart exactly as stored and validated by the domain before anything is
+    /// written. Nothing is clamped, dropped or inserted piecemeal: a cart the domain refuses leaves the rows
+    /// untouched and names them.
+    private func adoptLegacyCartRows() throws {
+        guard let session = try fetchActiveSession() else { throw CartCommandServiceError.missingSession }
+
+        let activeSessionID = sessionID
         let lines: [PersistedCartLine]
         let rows: [GroceryItem]
         do {
             lines = try context.fetch(FetchDescriptor<PersistedCartLine>(predicate: #Predicate { $0.sessionID == activeSessionID }))
             rows = try context.fetch(FetchDescriptor<GroceryItem>(sortBy: [SortDescriptor(\.dateAdded, order: .forward)]))
         } catch {
-            return .readFailed(error)
+            throw CartCommandServiceError.readFailed(error)
         }
         // Lines are the authority: with any present there is nothing to adopt.
-        guard lines.isEmpty, !rows.isEmpty else { return nil }
+        guard lines.isEmpty, !rows.isEmpty else { return }
 
         let catalog: Catalog
         do {
-            catalog = try loadCatalog(in: context)
+            catalog = try Self.loadCatalog(in: context)
         } catch let error as CartCommandServiceError {
-            return error
+            throw error
         } catch {
-            return .catalogUnavailable(error)
+            throw CartCommandServiceError.catalogUnavailable(error)
         }
 
-        var seenProductIDs: Set<String> = []
-        var unresolved: [String] = []
-        var adopted: [PersistedCartLine] = []
-        for (position, row) in rows.enumerated() {
-            guard let barcode = row.barcode, catalog.product(for: ProductID(barcode)) != nil, seenProductIDs.insert(barcode).inserted else {
-                unresolved.append(row.barcode ?? row.name)
+        var candidate: [CartLine] = []
+        var labelByProductID: [ProductID: String] = [:]
+        var unrepresentable: [String] = []
+        for row in rows {
+            let label = row.barcode ?? row.name
+            guard let barcode = row.barcode, catalog.product(for: ProductID(barcode)) != nil else {
+                unrepresentable.append(label)
                 continue
             }
-            adopted.append(PersistedCartLine(
-                productID: barcode,
+            // A row that claims less than one unit cannot be a line, and raising it would be an edit of a real
+            // cart, so it is named instead.
+            guard row.quantity >= CartCommandProcessor.quantityRange.lowerBound else {
+                unrepresentable.append(label)
+                continue
+            }
+            let productID = ProductID(barcode)
+            candidate.append(CartLine(productID: productID, quantity: row.quantity))
+            labelByProductID[productID] = label
+        }
+        guard unrepresentable.isEmpty else {
+            throw CartCommandServiceError.legacyCartUnreadable(rows: unrepresentable)
+        }
+
+        do {
+            _ = try Cart(lines: candidate, revision: UInt64(max(session.revision, 0)))
+        } catch let validation as CartValidationError {
+            throw CartCommandServiceError.legacyCartUnreadable(
+                rows: Self.rowsRefusedBy(validation, rows: rows, labelByProductID: labelByProductID)
+            )
+        }
+
+        // Validated: only now is anything written, so a refused cart cannot leave a partial one behind.
+        for (position, line) in candidate.enumerated() {
+            context.insert(PersistedCartLine(
+                productID: line.productID.rawValue,
                 sessionID: activeSessionID,
-                quantity: min(max(row.quantity, 1), CartCommandProcessor.maximumLineQuantity),
+                quantity: line.quantity,
                 position: position
             ))
         }
-        guard unresolved.isEmpty else { return .legacyCartUnreadable(rows: unresolved) }
-
-        for line in adopted { context.insert(line) }
         session.updatedAt = Date()
         do {
             try context.save()
         } catch {
             context.rollback()
-            return .saveFailed(error)
+            throw CartCommandServiceError.saveFailed(error)
         }
-        return nil
+    }
+
+    /// The rows a validation failure is about, named the way the cart shows them.
+    private static func rowsRefusedBy(
+        _ error: CartValidationError,
+        rows: [GroceryItem],
+        labelByProductID: [ProductID: String]
+    ) -> [String] {
+        switch error {
+        case .duplicateProductID(let productID), .quantityOutOfRange(let productID, _):
+            return [labelByProductID[productID] ?? productID.rawValue]
+        case .tooManyLines:
+            return rows.dropFirst(CartCommandProcessor.maximumDistinctLines).map { $0.barcode ?? $0.name }
+        }
     }
 
     private struct LoadedCart {
