@@ -39,8 +39,8 @@ class CartManager: ObservableObject {
     
     var modelContext: ModelContext?
     
-    /// Where cart snapshots go after each persisted command. `HomeScreen` points this at the phone server;
-    /// until then, and whenever no phone is connected, publishing is a no-op.
+    /// Where cart snapshots go after each persisted command. `ContentView` points this at the phone server when
+    /// the session is attached; until then, and whenever no phone is connected, publishing is a no-op.
     weak var snapshotPublisher: (any CartSnapshotPublishing)? {
         didSet { commandService?.publisher = snapshotPublisher }
     }

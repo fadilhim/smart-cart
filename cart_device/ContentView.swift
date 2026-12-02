@@ -11,6 +11,10 @@ import SwiftData
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var connectionManager = CartServer()
+    /// The cart is owned here rather than by the cart screen, so its writer exists as soon as a session does. A
+    /// phone that establishes during the first pairing, or a cold reconnect, is then sent the cart instead of
+    /// nothing.
+    @StateObject private var cartManager = CartManager()
     @State private var sessionRepository: CartSessionRepository?
     @State private var session: CartSession?
     @State private var sessionError: CartSessionStoreError?
@@ -27,6 +31,7 @@ struct ContentView: View {
             } else if connectionManager.isConnected {
                 HomeScreen()
                     .environmentObject(connectionManager)
+                    .environmentObject(cartManager)
             } else {
                 QRCodeScreen()
                     .environmentObject(connectionManager)
@@ -44,6 +49,11 @@ struct ContentView: View {
         do {
             let loaded = try repository.loadOrCreateActiveSession()
             session = loaded
+            // Wired before the server is attached, so no connection can be accepted before the cart it publishes
+            // exists.
+            cartManager.modelContext = modelContext
+            cartManager.snapshotPublisher = connectionManager
+            connectionManager.snapshotSource = cartManager
             connectionManager.attach(session: loaded, repository: repository)
             sessionError = nil
         } catch let error as CartSessionStoreError {

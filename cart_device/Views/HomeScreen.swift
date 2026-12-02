@@ -19,7 +19,7 @@ struct HomeScreen: View {
     @EnvironmentObject private var connectionManager: CartServer
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
     @State private var scanPhase: ScanPhase = .scanningBarcode
-    @StateObject private var cartManager = CartManager()
+    @EnvironmentObject private var cartManager: CartManager
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
     @State private var scanMessage = "Scan the item barcode"
@@ -150,12 +150,8 @@ struct HomeScreen: View {
         }
        
         .onAppear {
+            // The cart's writer and its phone wiring are attached with the session, before this screen exists.
             DataService.seedDatabase(context: modelContext)
-            cartManager.modelContext = modelContext
-            // Every applied cart command publishes to the phone from here on, and a phone that has just
-            // established is sent the cart immediately. With no phone connected both are no-ops.
-            cartManager.snapshotPublisher = connectionManager
-            connectionManager.snapshotSource = cartManager
             resetHomeSessionIfNeeded()
         }
         .onChange(of: scannedCode) { _, code in
