@@ -18,21 +18,23 @@ enum VerifyItemResult {
     case failed(Error)
 }
 
-/// The app-facing cart: it turns a scan, a correction or a removal into one cart command and keeps the
-/// verification bookkeeping the cameras need. It never mutates a cart row itself; `CartCommandService`
-/// is the single writer.
+/// Why a scanned barcode could not become a product: a lookup can fail without anything being wrong with the
+/// cart.
+enum ScanLookupError: Error {
+    /// No product in the catalog carries this barcode.
+    case notFound(barcode: String)
+    /// The cart has no context yet, so the catalog cannot be read.
+    case cartNotReady
+    /// The catalog could not be read.
+    case readFailed(Error)
+}
+
+/// The app-facing cart: it turns a cart command into one call into the cart's writer and never mutates a cart row
+/// itself; `CartCommandService` is the single writer. Camera verification lives in `VerificationCoordinator`,
+/// which is the only caller allowed to add an item on camera evidence.
 class CartManager: ObservableObject {
-    @Published var expectedItems: [String: Int] = [:]
-    @Published var verifiedCart: [String: Int] = [:]
-    
     @Published var products: [ProductDefinition] = []
     
-    @Published var recommendations: [(name: String, aiLabel: String, confidence: Double)] = []
-    
-    @Published var verificationSuccess: Bool = false
-    
-    @Published var showTheftAlert: Bool = false
-    @Published var alertMessage: String = ""
     @Published var isRemovingItem: Bool = false
     /// A cart write that failed, phrased for the scan screen. The screen shows it and clears it.
     @Published var cartErrorMessage: String?
@@ -45,7 +47,6 @@ class CartManager: ObservableObject {
         didSet { commandService?.publisher = snapshotPublisher }
     }
     
-    private let aprioriEngine = AprioriEngine()
     private var commandService: CartCommandService?
 
     /// The cart right now, for a phone that has just established. Nil when the cart cannot be read, which leaves
@@ -56,32 +57,9 @@ class CartManager: ObservableObject {
     }
     
     func resetSession() {
-        expectedItems.removeAll()
-        verifiedCart.removeAll()
         products.removeAll()
-        recommendations.removeAll()
-        verificationSuccess = false
-        showTheftAlert = false
-        alertMessage = ""
         isRemovingItem = false
         cartErrorMessage = nil
-    }
-    
-    init() {
-        trainWithMockData()
-    }
-    
-    private func trainWithMockData() {
-        let historicalTransactions = [
-            ["apple", "milk"],
-            ["apple", "milk", "bread"],
-            ["milk", "bread"],
-            ["apple", "bread"],
-            ["apple", "milk"],
-            ["milk", "bread", "apple"]
-        ]
-        
-        aprioriEngine.train(transactions: historicalTransactions, minSupport: 0.3, minConfidence: 0.5)
     }
     
     // MARK: - Cart mutation
@@ -113,105 +91,28 @@ class CartManager: ObservableObject {
         return service
     }
     
-    //front cam
-    func registerScan(barcode: String) -> VerifyItemResult {
-        print("registerscan barcode: \(barcode)")
-        guard let context = modelContext else {
+    // MARK: - Lookup
+    
+    /// Turns a scanned barcode into the catalog product it names. Nothing else changes here: whether the product
+    /// may enter the cart is decided by `VerificationCoordinator` from camera evidence.
+    func registerScan(barcode: String) -> Result<ProductDefinition, ScanLookupError> {
+        guard let modelContext else {
             print("CARTMANAGER ERROR: modelContext is nil!")
-            return .missingContext
+            return .failure(.cartNotReady)
         }
         
         let descriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.barcode == barcode })
         
         do {
-            if let product = try context.fetch(descriptor).first {
-                let aiLabel = product.aiLabel.lowercased()
-                expectedItems[aiLabel, default: 0] += 1
-                
-                print("CARTMANAGER SUCCESS: Found '\(product.name)'. AI Label: '\(aiLabel)'.")
-                return .matched(product)
-            } else {
-                print("CARTMANAGER WARNING: Barcode '\(barcode)' NOT FOUND in database.")
-                return .notFound(barcode: barcode)
+            guard let product = try modelContext.fetch(descriptor).first else {
+                print("CARTMANAGER WARNING: barcode '\(barcode)' is not in the catalog.")
+                return .failure(.notFound(barcode: barcode))
             }
+            print("CARTMANAGER SUCCESS: found '\(product.name)' for barcode '\(barcode)'.")
+            return .success(product)
         } catch {
             print("CARTMANAGER ERROR: fetching product: \(error)")
-            return .failed(error)
-        }
-    }
-    
-    //rear cam
-    func verifyItemInCart(detectedItemName: String) {
-        guard let context = modelContext else { return }
-        let aiLabel = detectedItemName.lowercased()
-        
-        guard let expectedCount = expectedItems[aiLabel], expectedCount > 0 else {
-            DispatchQueue.main.async {
-                print("ALERT: Unverified item '\(aiLabel)' entered the cart!")
-                self.alertMessage = "Unverified item detected in cart: \(aiLabel)"
-                self.showTheftAlert = true
-            }
-            return
-        }
-        
-        let productDescriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.aiLabel == aiLabel })
-        guard let product = try? context.fetch(productDescriptor).first else {
-            print("CARTMANAGER WARNING: Verified AI label '\(aiLabel)' has no matching product definition.")
-            return
-        }
-        
-        // One unit of the scanned product, through the cart's writer. Nothing is claimed as verified until
-        // the change is on disk, so a failed write leaves the item expected instead of silently missing.
-        let result = applyCartCommand(.add(productID: ProductID(product.barcode), quantity: 1, source: .barcodeScan))
-        guard result.isPersisted else {
-            // Nothing was written, so the item stays expected and the screen is told why.
-            print("CARTMANAGER ERROR: could not add verified item '\(product.name)' to the cart: \(result)")
-            DispatchQueue.main.async { self.cartErrorMessage = result.failureMessage }
-            return
-        }
-        
-        DispatchQueue.main.async {
-            self.expectedItems[aiLabel] = expectedCount - 1
-            self.verifiedCart[aiLabel, default: 0] += 1
-            
-            print("Verified: '\(aiLabel)' entered the cart. Remaining expected: \(self.expectedItems[aiLabel]!)")
-            
-            if self.expectedItems[aiLabel] == 0 {
-                self.expectedItems.removeValue(forKey: aiLabel)
-            }
-            
-            self.verificationSuccess = true
-            self.updateRecommendations()
-        }
-    }
-    
-    private func updateRecommendations() {
-        guard let context = modelContext else {
-            print(" [DEBUG] modelContext is nil in updateRecommendations")
-            return
-        }
-        
-        let currentLabels = Array(verifiedCart.keys)
-        print("Asking Apriori for recommendations based on: \(currentLabels)")
-        
-        let suggestedLabels = aprioriEngine.getRecommendations(for: currentLabels)
-        print("Apriori returned: \(suggestedLabels)")
-        
-        var finalRecommendations: [(name: String, aiLabel: String, confidence: Double)] = []
-        
-        for suggestion in suggestedLabels {
-            let targetLabel = suggestion.item
-            
-            let descriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.aiLabel == targetLabel })
-            
-            if let product = try? context.fetch(descriptor).first {
-                finalRecommendations.append((name: product.name, aiLabel: product.aiLabel, confidence: suggestion.confidence))
-            }
-        }
-        
-        DispatchQueue.main.async {
-            self.recommendations = finalRecommendations
-            print("UI Recommendations updated: \(finalRecommendations.count) items")
+            return .failure(.readFailed(error))
         }
     }
     

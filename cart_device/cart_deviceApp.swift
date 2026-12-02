@@ -22,7 +22,8 @@ struct cart_deviceApp: App {
                 ShoppingListItem.self,
                 CartSession.self,
                 PersistedCartLine.self,
-                PersistedCommandReceipt.self
+                PersistedCommandReceipt.self,
+                PersistedVerificationOutcome.self
             )
         } catch {
             fatalError("Failed to initialize SwiftData container")

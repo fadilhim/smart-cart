@@ -19,9 +19,7 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     let captureSession = AVCaptureSession()
     private let visionQueue = DispatchQueue(label: "com.smartcart.visionQueue")
     
-    var cartManager: CartManager?
-    private var currentlyVisibleObjects: Set<String> = []
-    
+    var verificationCoordinator: VerificationCoordinator?
     private var lastProcessingTime: Date = Date.distantPast
     private var lastDebugLogTime: Date = Date.distantPast
     private let processingInterval: TimeInterval = 0.5
@@ -117,33 +115,24 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
                 print("REAR CAM processed frame. Detections: \(debugLabels.isEmpty ? "none" : debugLabels.joined(separator: ", "))")
             }
             
+            let observedAt = Date()
             DispatchQueue.main.async {
                 let labels = detections.map { $0.labels.first?.identifier ?? "Unknown" }
                 self?.currentlyVisibleItems = labels.joined(separator: ", ")
-                
-                if let topResult = detections.first {
-                    let label = topResult.labels.first?.identifier ?? "Unknown"
-                    self?.detectedItemName = label
-                    self?.detectedConfidence = topResult.confidence
-                } else {
+
+                guard let topResult = detections.first else {
                     self?.detectedItemName = "No items detected"
                     self?.detectedConfidence = 0
+                    return
                 }
+                let label = topResult.labels.first?.identifier ?? "Unknown"
+                self?.detectedItemName = label
+                self?.detectedConfidence = topResult.confidence
+                // One observation per processed frame, already throttled by `processingInterval`. The detector
+                // reports what it sees and nothing else: several agreeing sightings are what the verification
+                // core needs before it will vouch for an item.
+                self?.verificationCoordinator?.record(label: label, confidence: Double(topResult.confidence), at: observedAt)
             }
-            
-            let currentDetections = Set(detections.map { $0.labels.first?.identifier ?? "Unknown" })
-            
-            guard let self = self else { return }
-            let newlyEnteredItems = currentDetections.subtracting(self.currentlyVisibleObjects)
-            
-            for newItem in newlyEnteredItems {
-                print("🔍 [REAR CAMERA] New item entered cart: \(newItem)")
-                DispatchQueue.main.async {
-                    self.cartManager?.verifyItemInCart(detectedItemName: newItem)
-                }
-            }
-            
-            self.currentlyVisibleObjects = currentDetections
         }
         
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)

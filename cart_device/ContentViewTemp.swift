@@ -1,155 +1,100 @@
 //
-//  ContentView.swift
+//  ContentViewTemp.swift
 //  cart_device
 //
 //  Created by kiki on 30/06/26.
 //
+//  A one-column debug screen kept from before the cart screen existed. It is not used by the app; `ContentView`
+//  is the real root. It scans a barcode, runs the rear camera against the same `VerificationCoordinator` the cart
+//  screen uses, and shows the cart, so the verification core can be watched without the two-column layout.
+//
 
 import SwiftUI
 import SwiftData
-
-import SwiftUI
-import SwiftData
+import SharedLogic
 
 struct ContentViewTemp: View {
     @Environment(\.modelContext) private var modelContext
-    
-    @StateObject private var connectionManager = CartServer()
+
     @StateObject private var cartManager = CartManager()
     @StateObject private var rearCamera = ProductDetector()
-    
-    @State private var isScanningBarcode: Bool = true
-    @State private var scannedCode: String = ""
-    @State private var showInvalidAlert: Bool = false
+    @StateObject private var verification: VerificationCoordinator
+
+    @State private var isScanningBarcode = true
+    @State private var scannedCode = ""
+    @State private var message = "Scan a barcode"
+
+    init() {
+        let manager = CartManager()
+        _cartManager = StateObject(wrappedValue: manager)
+        _verification = StateObject(wrappedValue: VerificationCoordinator(cartManager: manager))
+    }
 
     var body: some View {
-        VStack {
-//            if connectionManager.isConnected {
-                
-                VStack(spacing: 10) {
-                    if isScanningBarcode {
-                        // FRONT CAMERA
-                        VStack(alignment: .leading) {
-                            Text("Scan Barcode").font(.caption).fontWeight(.bold)
-                            ScannerView(scannedCode: $scannedCode)
-                                .frame(height: 300)
-                                .cornerRadius(10)
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
-                        }
-                    } else {
-                        // REAR CAMERA
-                        VStack(alignment: .leading) {
-                            HStack {
-                                Text("Validating Cart").font(.caption).fontWeight(.bold)
-                                Spacer()
-                                Text(rearCamera.detectedItemName).font(.caption).foregroundColor(.green)
-                            }
-                            
-                            CameraPreview(session: rearCamera.captureSession)
-                                .frame(height: 300)
-                                .cornerRadius(10)
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.green, lineWidth: 2))
-                                .overlay(
-                                    VStack {
-                                        if cartManager.verificationSuccess {
-                                            Text("Verified")
-                                                .font(.largeTitle).bold()
-                                                .foregroundColor(.white)
-                                                .padding(20)
-                                                .background(Color.green.opacity(0.8))
-                                                .cornerRadius(15)
-                                                .transition(.scale)
-                                        }
-                                        Spacer()
-                                    }
-                                )
-                        }
+        VStack(spacing: 10) {
+            if isScanningBarcode {
+                VStack(alignment: .leading) {
+                    Text("Scan Barcode").font(.caption).fontWeight(.bold)
+                    ScannerView(scannedCode: $scannedCode)
+                        .frame(height: 300)
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.blue, lineWidth: 2))
+                }
+            } else {
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("Validating Cart").font(.caption).fontWeight(.bold)
+                        Spacer()
+                        Text(rearCamera.detectedItemName).font(.caption).foregroundColor(.green)
                     }
-                }
-                .padding(.horizontal)
-                
-                //cart list
-                CartListView(cartManager: cartManager).frame(maxHeight: 150)
-            
-                //apriori recommendation
-                RecommendationsSection(recommendations: cartManager.recommendations)
-                
-                //debug
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Verification Debug").font(.caption).fontWeight(.bold)
-                    Text("Expected: \(cartManager.expectedItems.description)").font(.caption2).foregroundColor(.orange)
-                    Text("Verified: \(cartManager.verifiedCart.description)").font(.caption2).foregroundColor(.green)
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.gray.opacity(0.2))
-                .cornerRadius(8)
-                .padding(.horizontal)
-                
-//            } else {
-//                VStack {
-//                    Text("Scan this with your iPhone to pair").font(.headline)
-//                    QRCodeView(dataString: connectionManager.cartID)
-//                }
-//            }
-        }
-        
-        //onchange barcode scan
-        .onChange(of: scannedCode) { oldValue, newValue in
-            if !newValue.isEmpty {
-                let result = cartManager.registerScan(barcode: newValue)
-                switch result {
-                case .matched:
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        isScanningBarcode = false // Switch to rear camera
-                    }
-                default:
-                    showInvalidAlert = true
-                }
-                scannedCode = ""
-            }
-        }
-        
-        //onchange success verified
-        .onChange(of: cartManager.verificationSuccess) { oldValue, isSuccess in
-            if isSuccess {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    isScanningBarcode = true
-                    cartManager.verificationSuccess = false
+
+                    CameraPreview(session: rearCamera.captureSession)
+                        .frame(height: 300)
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.green, lineWidth: 2))
                 }
             }
-        }
-        
-        //theft alert
-        .alert("Security Alert", isPresented: $cartManager.showTheftAlert) {
-            Button("OK", role: .cancel) {
-                isScanningBarcode = true
+
+            Text(message).font(.caption)
+            Text(verification.statusMessage).font(.caption2).foregroundColor(.accent)
+
+            if verification.pendingReview != nil {
+                HStack {
+                    Button("Retry camera") { verification.retryCamera() }
+                    Button("Confirm manually") { verification.confirmManually() }
+                    Button("Cancel") { verification.cancel(reason: "cancelled on the debug screen") }
+                }
+                .font(.caption)
             }
-        } message: {
-            Text(cartManager.alertMessage)
+
+            CartListView(cartManager: cartManager).frame(maxHeight: 150)
         }
-        
-        //barcode alert
-        .alert("Barcode Not Found", isPresented: $showInvalidAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("This product is not in the database. Please scan a valid item.")
+        .padding(.horizontal)
+        .onChange(of: scannedCode) { _, code in
+            guard !code.isEmpty else { return }
+            scannedCode = ""
+            scan(code)
         }
-        
         .onAppear {
-            rearCamera.cartManager = cartManager
+            rearCamera.verificationCoordinator = verification
             cartManager.modelContext = modelContext
             DataService.seedDatabase(context: modelContext)
         }
     }
-}
 
-#Preview {
-    ContentView()
-        .modelContainer(for: [ProductDefinition.self, GroceryItem.self], inMemory: true)
-}
-
-#Preview {
-    ContentView()
-        .modelContainer(for: Item.self, inMemory: true)
+    private func scan(_ barcode: String) {
+        switch cartManager.registerScan(barcode: barcode) {
+        case .success(let product):
+            message = "Now place \(product.name) in the cart"
+            isScanningBarcode = false
+            verification.begin(productID: ProductID(product.barcode), expectedLabel: product.aiLabel)
+            rearCamera.startScanning()
+        case .failure(.notFound(let barcode)):
+            message = "Barcode not found: \(barcode)"
+        case .failure(.cartNotReady):
+            message = "Cart is not ready yet"
+        case .failure(.readFailed(let error)):
+            message = "Failed to read the catalog: \(error.localizedDescription)"
+        }
+    }
 }
