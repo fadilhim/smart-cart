@@ -42,7 +42,9 @@ struct ContentView: View {
         let repository = sessionRepository ?? CartSessionRepository(container: modelContext.container)
         sessionRepository = repository
         do {
-            session = try repository.loadOrCreateActiveSession()
+            let loaded = try repository.loadOrCreateActiveSession()
+            session = loaded
+            connectionManager.attach(session: loaded, repository: repository)
             sessionError = nil
         } catch let error as CartSessionStoreError {
             sessionError = error

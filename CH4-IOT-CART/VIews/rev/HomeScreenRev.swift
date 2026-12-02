@@ -42,10 +42,6 @@ struct HomeScreenRev: View {
                             ForEach(languages, id: \.self) { language in
                                 Button(action: {
                                     selectedLanguage = language
-                                    
-                                    if companion.isConnected {
-                                        companion.sendLanguagePreference()
-                                    }
                                 }) {
                                     HStack {
                                         Text(language)

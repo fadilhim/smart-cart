@@ -4,6 +4,8 @@ struct QRCodeScreen: View {
     @EnvironmentObject private var connectionManager: CartServer
 
     @State private var showGuestConfirmation = false
+    /// The JSON the QR encodes. It carries the pairing secret, so it is never shown or logged as text.
+    @State private var qrPayload: String?
 
     var body: some View {
         ZStack {
@@ -96,7 +98,14 @@ struct QRCodeScreen: View {
                         .padding(.horizontal, 32)
 
                     //QR
-                    QRCodeView(dataString: connectionManager.cartID)
+                    if let qrPayload {
+                        QRCodeView(dataString: qrPayload)
+                    } else {
+                        Text("Preparing pairing code…")
+                            .font(.system(.body, weight: .medium))
+                            .foregroundColor(.primaryGreen)
+                            .frame(width: 400, height: 400)
+                    }
 
                 }
                 .padding()
@@ -105,6 +114,44 @@ struct QRCodeScreen: View {
 
                 Spacer()
                     .padding(.vertical)
+
+                // confirmation for the phone that scanned the code
+                if let pendingPeerID = connectionManager.pendingPeerID {
+                    VStack(spacing: 14) {
+                        Text("Phone \(pendingPeerID.uuidString.prefix(8)) wants to pair")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+
+                        HStack(spacing: 16) {
+                            Button(action: {
+                                connectionManager.rejectPairing()
+                            }) {
+                                Text("Reject")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 130, height: 44)
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(Color.white.opacity(0.4), lineWidth: 1)
+                                    )
+                            }
+
+                            Button(action: {
+                                connectionManager.confirmPairing()
+                            }) {
+                                Text("Confirm")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.primaryGreen)
+                                    .frame(width: 130, height: 44)
+                                    .background(
+                                        Capsule()
+                                            .fill(Color.white)
+                                    )
+                            }
+                        }
+                    }
+                    .padding(.bottom, 24)
+                }
 
                 //guest button
                 Button(action: {
@@ -137,7 +184,25 @@ struct QRCodeScreen: View {
 
                 Spacer()
 
+                if connectionManager.isPaired {
+                    Button(action: {
+                        connectionManager.unpair()
+                    }) {
+                        Text("Unpair phone")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.white.opacity(0.75))
+                            .padding(.bottom, 24)
+                    }
+                }
+
             }
+        }
+        .onAppear {
+            issueInvitation()
+        }
+        .onDisappear {
+            qrPayload = nil
+            connectionManager.revokeInvitation()
         }
         .alert("Guest Mode", isPresented: $showGuestConfirmation) {
             Button("Cancel", role: .cancel) {}
@@ -149,6 +214,15 @@ struct QRCodeScreen: View {
                 "You will continue in guest mode without connecting to a phone."
             )
         }
+    }
+    /// Renders a fresh 90s invitation. Each appearance gets a new one, so a screenshot of an old code is useless.
+    private func issueInvitation() {
+        guard let invitation = connectionManager.makeInvitation(),
+              let data = try? JSONEncoder().encode(invitation) else {
+            qrPayload = nil
+            return
+        }
+        qrPayload = String(decoding: data, as: UTF8.self)
     }
 }
 
