@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import SharedLogic
 
 struct CartListView: View {
     @ObservedObject var cartManager: CartManager
@@ -487,7 +488,8 @@ private struct RemovalConfirmationPopup: View {
 }
 
 #Preview {
-    //TEMP DATABASE FOR CANVAS
+    // TEMP DATABASE FOR CANVAS. The cart is filled through the cart's writer, so the canvas shows the real
+    // projection and its stepper changes the cart the same way the app does.
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try! ModelContainer(
         for: GroceryItem.self,
@@ -497,18 +499,23 @@ private struct RemovalConfirmationPopup: View {
         PersistedCommandReceipt.self,
         configurations: config
     )
+    let context = container.mainContext
 
-    let dummyItem1 = GroceryItem(name: "Indomilk UHT Full Cream 850ml", price: 20000.00)
-    let dummyItem2 = GroceryItem(name: "OneMed Duckbill Mask", price: 54300.00, quantity: 2)
-    let dummyItem3 = GroceryItem(name: "La Fonte Spaghetti 100gr", price: 20000.00)
-    
-    container.mainContext.insert(dummyItem1)
-    container.mainContext.insert(dummyItem2)
-    container.mainContext.insert(dummyItem3)
- 
+    let products = [
+        ProductDefinition(barcode: "8991002101018", name: "Indomilk UHT Full Cream 850ml", aiLabel: "indomilk", price: 20_000),
+        ProductDefinition(barcode: "8994887017676", name: "OneMed Duckbill Mask", aiLabel: "onemedduckbillmask", price: 54_300),
+        ProductDefinition(barcode: "8991002101025", name: "La Fonte Spaghetti 100gr", aiLabel: "lafonte", price: 20_000),
+    ]
+    for product in products { context.insert(product) }
+    context.insert(CartSession())
+    try! context.save()
+
     let cartManager = CartManager()
-    cartManager.modelContext = container.mainContext
-    
+    cartManager.modelContext = context
+    _ = cartManager.applyCartCommand(.add(productID: ProductID(products[0].barcode), quantity: 1, source: .barcodeScan))
+    _ = cartManager.applyCartCommand(.add(productID: ProductID(products[1].barcode), quantity: 2, source: .barcodeScan))
+    _ = cartManager.applyCartCommand(.add(productID: ProductID(products[2].barcode), quantity: 1, source: .barcodeScan))
+
     return CartListView(cartManager: cartManager)
         .modelContainer(container)
 }

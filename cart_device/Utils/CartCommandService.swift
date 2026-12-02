@@ -18,6 +18,11 @@ enum CartCommandServiceError: Error, LocalizedError {
     case readFailed(Error)
     /// The cart could not be written. Nothing from the command is durable.
     case saveFailed(Error)
+    /// Cart rows written before commands were persisted, at least one of which is not a catalog product. Nothing
+    /// is dropped, because dropping it would delete part of a real cart: the cart needs a manual reset.
+    case legacyCartUnreadable(rows: [String])
+    /// A catalog price that cannot be turned into whole rupiah.
+    case invalidProductPrice(productID: ProductID, price: Double)
 
     var message: String {
         switch self {
@@ -25,6 +30,8 @@ enum CartCommandServiceError: Error, LocalizedError {
         case .catalogUnavailable: "The product catalog could not be loaded."
         case .readFailed: "The cart could not be read."
         case .saveFailed: "The cart could not be saved."
+        case .legacyCartUnreadable: "The cart holds items this app cannot read. Reset the cart to continue."
+        case .invalidProductPrice: "A product price is not a valid rupiah amount."
         }
     }
 
@@ -48,11 +55,33 @@ enum CartMutationResult {
     }
 }
 
+extension CartMutationResult {
+    /// Why the mutation did not take, phrased for a screen: the storage failure, or the cart's own refusal.
+    var failureMessage: String {
+        switch self {
+        case .failed(let error):
+            return error.message
+        case .answered(.rejected(let rejection, _)):
+            return "The cart refused the change (\(rejection))."
+        case .answered(.applied(_, _)), .answered(.duplicate(_, _)):
+            return "The cart did not change."
+        }
+    }
+}
+
 /// What the cart publishes a snapshot to after every applied command. `CartServer` is the real one; the
 /// service only needs the one method, which keeps it free of the transport.
 @MainActor
 protocol CartSnapshotPublishing: AnyObject {
     func sendSnapshot(_ snapshot: CartSnapshot)
+}
+
+/// What the cart reads its current state from when a phone establishes: the phone is sent the cart immediately
+/// instead of waiting for the next change. `CartManager` is the real one.
+@MainActor
+protocol CartSnapshotSource: AnyObject {
+    /// The cart right now, or nil when it cannot be read.
+    func currentSnapshot() -> CartSnapshot?
 }
 
 /// The single writer for cart state on this cart.
@@ -70,12 +99,19 @@ protocol CartSnapshotPublishing: AnyObject {
 /// the caller is never told a change happened.
 @MainActor
 final class CartCommandService {
-    /// Receipts kept in memory, and reloaded at start. Past this many, the oldest receipt is forgotten, so
-    /// a retry older than that is answered as a new command (and is refused as a stale revision).
+    /// Receipts kept in memory, and reloaded at start. The bound is the real limit of duplicate protection: past
+    /// this many applied commands the oldest receipt is forgotten, so a retry of that command is judged as a new
+    /// one and is refused as `staleRevision` while the cart has moved on. Raising it buys a longer idempotency
+    /// window, not a guarantee.
     private static let journalCapacity = 256
+    /// The largest price that still rounds into `Int` safely, in whole rupiah.
+    private static let maximumProductPrice: Double = 1_000_000_000_000_000
 
     private let context: ModelContext
     private let sessionID: UUID
+    /// Set when the stored cart cannot be commanded at all, for example when legacy rows cannot be resolved to
+    /// catalog products. Every command then fails with this reason instead of writing a partial cart.
+    private let blockedReason: CartCommandServiceError?
 
     /// Where a snapshot goes after each applied command. `HomeScreen` points this at the phone server; with
     /// no publisher, or no peer connected, publishing is a no-op.
@@ -89,6 +125,9 @@ final class CartCommandService {
         guard let session = try? context.fetch(descriptor).first else { return nil }
         self.context = context
         self.sessionID = session.sessionID
+        // A cart written before this service existed has rows but no lines. Adopting them here means the first
+        // command does not wipe a real cart.
+        self.blockedReason = Self.adoptLegacyCartRows(context: context, session: session)
     }
 
     // MARK: - Commands
@@ -100,6 +139,8 @@ final class CartCommandService {
     /// cart could not be read or saved; the stored cart still reads as it did before the command.
     @discardableResult
     func apply(_ kind: CartCommandKind) -> CartMutationResult {
+        if let blockedReason { return .failed(blockedReason) }
+
         let loaded: LoadedCart
         do {
             loaded = try load()
@@ -130,7 +171,7 @@ final class CartCommandService {
             return .failed(.saveFailed(error))
         }
 
-        publisher?.sendSnapshot(snapshot(of: cart))
+        publisher?.sendSnapshot(snapshotValue(of: cart))
         return .answered(result)
     }
 
@@ -138,21 +179,73 @@ final class CartCommandService {
 
     /// The persisted cart as the phone sees it: lines in first-added order plus the revision.
     ///
-    /// A read failure answers an empty cart so a caller that clears the cart line by line removes nothing
-    /// rather than guessing at lines it could not read.
-    func snapshot() -> CartSnapshot {
-        guard let cart = try? loadCart() else {
-            return CartSnapshot(sessionID: sessionID, revision: 0)
-        }
-        return snapshot(of: cart)
+    /// Throws when the cart cannot be read, because an empty answer would be indistinguishable from an empty
+    /// cart and a caller that clears the cart line by line would report success on nothing.
+    func snapshot() throws -> CartSnapshot {
+        snapshotValue(of: try loadCart())
     }
 
-    private func snapshot(of cart: Cart) -> CartSnapshot {
+    private func snapshotValue(of cart: Cart) -> CartSnapshot {
         CartSnapshot(
             sessionID: sessionID,
             revision: cart.revision,
             cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) }
         )
+    }
+
+    /// One-time adoption of a cart that predates persisted lines: the view rows become cart lines, in the order
+    /// they were added, so the first command does not replace a real cart with only what it just touched.
+    ///
+    /// A row that cannot be resolved to a catalog product blocks every command instead of being dropped, because
+    /// dropping it would silently delete part of the cart.
+    private static func adoptLegacyCartRows(context: ModelContext, session: CartSession) -> CartCommandServiceError? {
+        let activeSessionID = session.sessionID
+        let lines: [PersistedCartLine]
+        let rows: [GroceryItem]
+        do {
+            lines = try context.fetch(FetchDescriptor<PersistedCartLine>(predicate: #Predicate { $0.sessionID == activeSessionID }))
+            rows = try context.fetch(FetchDescriptor<GroceryItem>(sortBy: [SortDescriptor(\.dateAdded, order: .forward)]))
+        } catch {
+            return .readFailed(error)
+        }
+        // Lines are the authority: with any present there is nothing to adopt.
+        guard lines.isEmpty, !rows.isEmpty else { return nil }
+
+        let catalog: Catalog
+        do {
+            catalog = try loadCatalog(in: context)
+        } catch let error as CartCommandServiceError {
+            return error
+        } catch {
+            return .catalogUnavailable(error)
+        }
+
+        var seenProductIDs: Set<String> = []
+        var unresolved: [String] = []
+        var adopted: [PersistedCartLine] = []
+        for (position, row) in rows.enumerated() {
+            guard let barcode = row.barcode, catalog.product(for: ProductID(barcode)) != nil, seenProductIDs.insert(barcode).inserted else {
+                unresolved.append(row.barcode ?? row.name)
+                continue
+            }
+            adopted.append(PersistedCartLine(
+                productID: barcode,
+                sessionID: activeSessionID,
+                quantity: min(max(row.quantity, 1), CartCommandProcessor.maximumLineQuantity),
+                position: position
+            ))
+        }
+        guard unresolved.isEmpty else { return .legacyCartUnreadable(rows: unresolved) }
+
+        for line in adopted { context.insert(line) }
+        session.updatedAt = Date()
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            return .saveFailed(error)
+        }
+        return nil
     }
 
     private struct LoadedCart {
@@ -165,7 +258,9 @@ final class CartCommandService {
         let cart = try loadCart()
         let catalog: Catalog
         do {
-            catalog = try loadCatalog()
+            catalog = try Self.loadCatalog(in: context)
+        } catch let error as CartCommandServiceError {
+            throw error
         } catch {
             throw CartCommandServiceError.catalogUnavailable(error)
         }
@@ -186,22 +281,34 @@ final class CartCommandService {
         } catch {
             throw CartCommandServiceError.readFailed(error)
         }
-        return Cart(
-            lines: lines.map { CartLine(productID: ProductID($0.productID), quantity: $0.quantity) },
-            revision: UInt64(max(session.revision, 0))
-        )
+        do {
+            return try Cart(
+                lines: lines.map { CartLine(productID: ProductID($0.productID), quantity: $0.quantity) },
+                revision: UInt64(max(session.revision, 0))
+            )
+        } catch {
+            // Stored lines the domain refuses (duplicates, a quantity out of range) mean the cart itself is
+            // broken, so every command fails visibly instead of working from a half-valid cart.
+            throw CartCommandServiceError.readFailed(error)
+        }
     }
 
     /// The product table as a domain catalog. `ProductDefinition.price` is a `Double` but prices are whole
-    /// rupiah (the catalog has no subunit), so each one is rounded to the nearest rupiah and the domain
-    /// only ever sees integer money.
-    private func loadCatalog() throws -> Catalog {
+    /// rupiah (the catalog has no subunit), so each price is checked to be finite and in range and then rounded
+    /// to the nearest rupiah. `Int(_:)` traps on a non-finite or out-of-range value, which is why the check comes
+    /// first.
+    private static func loadCatalog(in context: ModelContext) throws -> Catalog {
         let products = try context.fetch(FetchDescriptor<ProductDefinition>())
         return try Catalog(products: products.map { product in
-            CatalogProduct(
-                productID: ProductID(product.barcode),
+            let productID = ProductID(product.barcode)
+            let rounded = product.price.rounded()
+            guard rounded.isFinite, abs(rounded) <= maximumProductPrice else {
+                throw CartCommandServiceError.invalidProductPrice(productID: productID, price: product.price)
+            }
+            return CatalogProduct(
+                productID: productID,
                 displayName: product.name,
-                unitPrice: Money(amount: Int(product.price.rounded()))
+                unitPrice: Money(amount: Int(rounded))
             )
         })
     }

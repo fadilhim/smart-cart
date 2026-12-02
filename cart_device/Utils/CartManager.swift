@@ -34,6 +34,8 @@ class CartManager: ObservableObject {
     @Published var showTheftAlert: Bool = false
     @Published var alertMessage: String = ""
     @Published var isRemovingItem: Bool = false
+    /// A cart write that failed, phrased for the scan screen. The screen shows it and clears it.
+    @Published var cartErrorMessage: String?
     
     var modelContext: ModelContext?
     
@@ -45,6 +47,13 @@ class CartManager: ObservableObject {
     
     private let aprioriEngine = AprioriEngine()
     private var commandService: CartCommandService?
+
+    /// The cart right now, for a phone that has just established. Nil when the cart cannot be read, which leaves
+    /// the phone with no snapshot rather than an empty one.
+    func currentSnapshot() -> CartSnapshot? {
+        guard let service = cartService() else { return nil }
+        return try? service.snapshot()
+    }
     
     func resetSession() {
         expectedItems.removeAll()
@@ -55,6 +64,7 @@ class CartManager: ObservableObject {
         showTheftAlert = false
         alertMessage = ""
         isRemovingItem = false
+        cartErrorMessage = nil
     }
     
     init() {
@@ -94,7 +104,7 @@ class CartManager: ObservableObject {
     
     /// The cart's writer, created once the view supplies a context. The service refuses to exist without an
     /// active session, so a cart that is not ready yet retries on the next command.
-    private func cartService() -> CartCommandService? {
+    func cartService() -> CartCommandService? {
         guard let modelContext else { return nil }
         if let commandService { return commandService }
         guard let service = CartCommandService(context: modelContext) else { return nil }
@@ -154,7 +164,9 @@ class CartManager: ObservableObject {
         // the change is on disk, so a failed write leaves the item expected instead of silently missing.
         let result = applyCartCommand(.add(productID: ProductID(product.barcode), quantity: 1, source: .barcodeScan))
         guard result.isPersisted else {
+            // Nothing was written, so the item stays expected and the screen is told why.
             print("CARTMANAGER ERROR: could not add verified item '\(product.name)' to the cart: \(result)")
+            DispatchQueue.main.async { self.cartErrorMessage = result.failureMessage }
             return
         }
         
@@ -254,3 +266,5 @@ class CartManager: ObservableObject {
         }
     }
 }
+
+extension CartManager: CartSnapshotSource {}

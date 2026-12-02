@@ -26,6 +26,8 @@ final class CartServer: ObservableObject {
 
     var listener: NWListener?
     var modelContext: ModelContext?
+    /// Where the cart's current state comes from when a phone establishes. `HomeScreen` points this at the cart.
+    weak var snapshotSource: (any CartSnapshotSource)?
 
     /// The cart's stable identity. It doubles as the Bonjour name suffix, so the phone learns it from the QR.
     private let cartPeerID: UUID
@@ -213,7 +215,11 @@ final class CartServer: ObservableObject {
                 peer.secret = peer.secret ?? pairingSecret(for: hello)
             }
             do {
+                // The ack is built inside `handle`, so the machine must hold the revision the cart is on now,
+                // not the one it held when this phone connected.
+                peer.machine.revision = durableRevision
                 let responses = try peer.machine.handle(message)
+                var establishedNow = false
                 switch peer.machine.state {
                 case .established(let peerID) where peer.phoneToCart == nil:
                     // A lost session write must not lock the bound phone out, and a binding that cannot
@@ -224,6 +230,7 @@ final class CartServer: ObservableObject {
                     }
                     clearHandshakeDeadline(peer)
                     deriveStreams(peer)
+                    establishedNow = true
                 case .awaitingCartConfirmation:
                     // A phone waiting on a human is not a stuck socket, so the deadline stops here too.
                     clearHandshakeDeadline(peer)
@@ -231,6 +238,8 @@ final class CartServer: ObservableObject {
                     break
                 }
                 sendPlain(responses, to: peer)
+                // The ack goes first: the phone switches to sealed decoding on it, so the cart follows sealed.
+                if establishedNow { publishSnapshot(to: peer) }
             } catch let error as CartHandshakeError {
                 fail(peer, code: error == .expired ? .expired : .unauthorized, message: "handshake rejected")
                 return
@@ -323,7 +332,10 @@ final class CartServer: ObservableObject {
         liveInvitation = nil
         clearHandshakeDeadline(peer)
         deriveStreams(peer)
+        // Same rule as a reconnect: the ack carries the revision the cart is on when the ack is sent.
+        peer.machine.revision = durableRevision
         sendPlain(peer.machine.confirmPairing(), to: peer)
+        publishSnapshot(to: peer)
         publishState()
     }
 
@@ -358,19 +370,30 @@ final class CartServer: ObservableObject {
     /// own stream and framed, so a phone learns about a change only over an authenticated, ordered channel.
     /// With no established peer this is a no-op, which is why callers never check whether one is connected.
     func sendSnapshot(_ snapshot: CartSnapshot) {
-        guard let plaintext = try? CartMessageFraming.encode(.snapshot(snapshot)) else { return }
         for peer in peerSessions.values {
-            guard case .established = peer.machine.state, var stream = peer.cartToPhone else { continue }
-            guard let sealed = try? stream.seal(plaintext), let frame = try? CartSealedFraming.encode(sealed) else {
-                // The stream is left untouched, so the counter has not moved and the next send is still ordered.
-                continue
-            }
-            // Write the advanced counter back: the stream is a value type and each send is one nonce.
-            peer.cartToPhone = stream
-            peer.connection.send(content: frame, completion: .contentProcessed { error in
-                if let error { print("Cart snapshot send failed: \(error)") }
-            })
+            sendSnapshot(snapshot, to: peer)
         }
+    }
+
+    /// Sends the cart's current state to one phone that has just established. A cart that cannot be read sends
+    /// nothing, so the phone is never told about an empty cart the cart does not have.
+    private func publishSnapshot(to peer: PeerSession) {
+        guard let snapshot = snapshotSource?.currentSnapshot() else { return }
+        sendSnapshot(snapshot, to: peer)
+    }
+
+    private func sendSnapshot(_ snapshot: CartSnapshot, to peer: PeerSession) {
+        guard case .established = peer.machine.state, var stream = peer.cartToPhone else { return }
+        guard let plaintext = try? CartMessageFraming.encode(.snapshot(snapshot)) else { return }
+        guard let sealed = try? stream.seal(plaintext), let frame = try? CartSealedFraming.encode(sealed) else {
+            // The stream is left untouched, so the counter has not moved and the next send is still ordered.
+            return
+        }
+        // Write the advanced counter back: the stream is a value type and each send is one nonce.
+        peer.cartToPhone = stream
+        peer.connection.send(content: frame, completion: .contentProcessed { error in
+            if let error { print("Cart snapshot send failed: \(error)") }
+        })
     }
 
     private func sendPlain(_ messages: [CartProtocolMessage], to peer: PeerSession) {
@@ -453,6 +476,12 @@ final class CartServer: ObservableObject {
     private func clearHandshakeDeadline(_ peer: PeerSession) {
         peer.deadline?.cancel()
         peer.deadline = nil
+    }
+
+    /// The cart's durable revision right now. A connection outlives many cart changes, so every ack is built from
+    /// this rather than from the revision the connection opened with.
+    private var durableRevision: UInt64 {
+        UInt64(max(session?.revision ?? 0, 0))
     }
 
     /// Publishes handshake state rather than socket state: the UI never claims a phone that has not proved itself.

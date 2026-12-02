@@ -152,14 +152,24 @@ struct HomeScreen: View {
         .onAppear {
             DataService.seedDatabase(context: modelContext)
             cartManager.modelContext = modelContext
-            // Every applied cart command publishes to the phone from here on. A cart with no phone
-            // connected publishes nothing.
+            // Every applied cart command publishes to the phone from here on, and a phone that has just
+            // established is sent the cart immediately. With no phone connected both are no-ops.
             cartManager.snapshotPublisher = connectionManager
+            connectionManager.snapshotSource = cartManager
             resetHomeSessionIfNeeded()
         }
         .onChange(of: scannedCode) { _, code in
             guard !code.isEmpty, scanPhase == .scanningBarcode, !cartManager.isRemovingItem else { return }
             processScannedBarcode(code)
+        }
+        .onChange(of: cartManager.cartErrorMessage) { _, message in
+            guard let message else { return }
+
+            // The cart refused or could not store the change: say why on the line the scanner already uses, and
+            // put the scanner back so the item can be scanned again.
+            scanPhase = .scanningBarcode
+            scanMessage = message
+            cartManager.cartErrorMessage = nil
         }
         .onChange(of: cartManager.verificationSuccess) { _, success in
             guard success else { return }

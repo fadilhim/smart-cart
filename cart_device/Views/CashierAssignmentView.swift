@@ -9,6 +9,9 @@ struct CashierAssignmentView: View {
     let cashierNumber: Int
     let cartNumber: Int
 
+    /// Why the cart could not be reset. The reset is only reported as done when the stored cart is empty.
+    @State private var resetError: String?
+
     init(cashierNumber: Int = 3, cartNumber: Int = 67) {
         self.cashierNumber = cashierNumber
         self.cartNumber = cartNumber
@@ -85,22 +88,50 @@ struct CashierAssignmentView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .alert("Could not reset the cart", isPresented: Binding(
+            get: { resetError != nil },
+            set: { if !$0 { resetError = nil } }
+        )) {
+            Button("OK", role: .cancel) { resetError = nil }
+        } message: {
+            Text(resetError ?? "")
+        }
     }
 
     private func resetCartAndReturnToPairing() {
-        // Cart rows are a projection of the cart, so they are cleared by removing every line through the
-        // cart's writer rather than by deleting rows behind its back. The domain caps a cart at 50 lines, so
-        // this bounded loop is at most 50 commands; each one is written before the next is read.
-        if let service = CartCommandService(context: modelContext) {
-            for line in service.snapshot().cart {
-                service.apply(.remove(
+        guard let service = CartCommandService(context: modelContext) else {
+            resetError = CartCommandServiceError.missingSession.message
+            return
+        }
+        // Removals have to reach the phone, so the writer publishes through the connection this screen owns.
+        service.publisher = connectionManager
+
+        // Cart rows are a projection of the cart, so they are cleared by removing every line through the cart's
+        // writer rather than by deleting rows behind its back. The domain caps a cart at 50 lines, so the work is
+        // bounded, and each removal is checked: a partial clear must not look like a finished reset.
+        do {
+            for line in try service.snapshot().cart {
+                let result = service.apply(.remove(
                     productID: ProductID(line.productID),
                     quantity: line.quantity,
                     source: .manualCorrection
                 ))
+                guard result.isPersisted else {
+                    resetError = result.failureMessage
+                    return
+                }
             }
-        } else {
-            print("Failed to reset cart: no active cart session")
+            // Only a stored cart that is confirmed empty lets the reset continue.
+            guard try service.snapshot().cart.isEmpty else {
+                resetError = "The cart could not be emptied. Try again."
+                return
+            }
+        } catch let error as CartCommandServiceError {
+            resetError = error.message
+            return
+        } catch {
+            resetError = error.localizedDescription
+            return
         }
 
         // The shopping list is not part of the cart, so it is still cleared directly.
