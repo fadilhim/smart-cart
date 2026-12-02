@@ -162,7 +162,12 @@ private func observation(
         now: openedAt.addingTimeInterval(1)
     )
 
-    #expect(outcome == .manuallyConfirmed(productID: indomie, reason: "operator saw the sachet go in", observationCount: 1))
+    #expect(outcome == .manuallyConfirmed(
+        productID: indomie,
+        reason: "operator saw the sachet go in",
+        observationCount: 1,
+        priorAssessment: nil
+    ))
     #expect(!outcome.confirmedWithoutEvidence)
     #expect(session.pending.isEmpty)
 }
@@ -176,7 +181,12 @@ private func observation(
         now: openedAt.addingTimeInterval(1)
     )
 
-    #expect(outcome == .manuallyConfirmed(productID: indomie, reason: "camera lens was covered", observationCount: 0))
+    #expect(outcome == .manuallyConfirmed(
+        productID: indomie,
+        reason: "camera lens was covered",
+        observationCount: 0,
+        priorAssessment: nil
+    ))
     #expect(outcome.confirmedWithoutEvidence)
     #expect(session.pending.isEmpty)
 }
@@ -200,7 +210,13 @@ private func observation(
         now: openedAt.addingTimeInterval(1)
     )
 
-    #expect(confirmed == .manuallyConfirmed(productID: indomie, reason: "operator checked the bag", observationCount: 2))
+    // The flagged labels survive the override: the outcome reports the mismatch the operator confirmed despite.
+    #expect(confirmed == .manuallyConfirmed(
+        productID: indomie,
+        reason: "operator checked the bag",
+        observationCount: 2,
+        priorAssessment: .flagMismatch(observedLabels: ["aqua 600 ml"])
+    ))
     #expect(session.pending.isEmpty)
 }
 
@@ -216,7 +232,12 @@ private func observation(
         now: attempt.deadline.addingTimeInterval(1)
     )
 
-    #expect(confirmed == .manuallyConfirmed(productID: indomie, reason: "operator saw the item go in", observationCount: 1))
+    #expect(confirmed == .manuallyConfirmed(
+        productID: indomie,
+        reason: "operator saw the item go in",
+        observationCount: 1,
+        priorAssessment: .inconclusive(reason: .timedOut)
+    ))
     #expect(session.pending.isEmpty)
 }
 
@@ -329,6 +350,7 @@ private func observation(
     }
     #expect(session.pending[indomie]?.observations.count == 1)
     #expect(session.pending[indomie]?.resolution == nil)
+    #expect(session.pending[indomie]?.isWindowClosed == true)
 }
 
 @Test(arguments: [
@@ -346,7 +368,12 @@ func concludeInconclusiveRecordsEachCallerReason(reason: VerificationOutcome.Inc
     #expect(session.pending[indomie]?.requiresHumanReview == true)
 
     let confirmed = try session.manualConfirm(attempt: attempt, reason: "operator decided", now: openedAt.addingTimeInterval(1))
-    #expect(confirmed == .manuallyConfirmed(productID: indomie, reason: "operator decided", observationCount: 0))
+    #expect(confirmed == .manuallyConfirmed(
+        productID: indomie,
+        reason: "operator decided",
+        observationCount: 0,
+        priorAssessment: .inconclusive(reason: reason)
+    ))
     #expect(session.pending.isEmpty)
 }
 
@@ -376,4 +403,53 @@ func concludeInconclusiveRecordsEachCallerReason(reason: VerificationOutcome.Inc
     let decoded = try JSONDecoder().decode(CartObservation.self, from: JSONEncoder().encode(original))
 
     #expect(decoded == original)
+}
+
+@Test func aClosedObservationWindowBelongsToItsAttemptOnly() throws {
+    var session = VerificationSession()
+    let first = try session.openAttempt(productID: indomie, expectedLabel: "indomie goreng", now: openedAt)
+
+    #expect(throws: VerificationRejection.attemptExpired) {
+        _ = try session.record(
+            observation: observation(at: 21),
+            for: first,
+            now: openedAt.addingTimeInterval(21)
+        )
+    }
+    #expect(session.pending[indomie]?.isWindowClosed == true)
+    _ = try session.manualConfirm(attempt: first, reason: "operator saw the item go in", now: openedAt.addingTimeInterval(22))
+
+    // The latch died with the first attempt: a later scan for the same product opens its own window.
+    let second = try session.openAttempt(productID: indomie, expectedLabel: "indomie goreng", now: openedAt.addingTimeInterval(30))
+    #expect(second.isWindowClosed == false)
+    _ = try session.record(
+        observation: observation(at: 30.2),
+        for: second,
+        now: openedAt.addingTimeInterval(30.2)
+    )
+    let supported = try session.record(
+        observation: observation(at: 30.5),
+        for: second,
+        now: openedAt.addingTimeInterval(30.5)
+    )
+    #expect(supported == .machineSupported(productID: indomie, agreementCount: 2))
+}
+
+@Test func attemptSurvivesEncodingAndDecoding() throws {
+    var (session, attempt) = try session()
+    _ = try session.record(
+        observation: observation("aqua 600 ml", at: 0.2),
+        for: attempt,
+        now: openedAt.addingTimeInterval(0.2)
+    )
+    _ = try session.record(
+        observation: observation("aqua 600 ml", at: 0.5),
+        for: attempt,
+        now: openedAt.addingTimeInterval(0.5)
+    )
+    let stored = try #require(session.pending[indomie])
+
+    let decoded = try JSONDecoder().decode(VerificationAttempt.self, from: JSONEncoder().encode(stored))
+
+    #expect(decoded == stored)
 }

@@ -66,6 +66,10 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
     /// inconclusive read is a decision too: it settles that the machine will not vouch for the item, and leaves
     /// the attempt waiting for a human.
     public private(set) var resolution: Resolution?
+    /// True once the session has seen a call for this attempt past `deadline`. Evidence is refused from then on,
+    /// whatever clock a later call supplies, because a shut window must not reopen. The flag lives on the attempt,
+    /// so it is collected with the attempt instead of accumulating in the session.
+    public private(set) var isWindowClosed: Bool
 
     /// What settled an attempt, mirroring `VerificationOutcome` without repeating the product it belongs to.
     public enum Resolution: Codable, Equatable, Sendable {
@@ -75,8 +79,10 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
         case flagMismatch(observedLabels: [String])
         /// No machine support, for the stated reason.
         case inconclusive(reason: VerificationOutcome.InconclusiveReason)
-        /// A human confirmed the item, whatever the camera did or did not see.
-        case manuallyConfirmed(reason: String, observationCount: Int)
+        /// A human confirmed the item, whatever the camera did or did not see. `priorAssessment` is the
+        /// non-supporting machine read the confirmation overrides, so a confirmation after a mismatch stays
+        /// distinguishable from one after low-confidence evidence.
+        case manuallyConfirmed(reason: String, observationCount: Int, priorAssessment: MachineAssessment?)
         /// A human abandoned the attempt.
         case cancelled(reason: String)
 
@@ -89,12 +95,28 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
                 .flagMismatch(productID: productID, observedLabels: observedLabels)
             case let .inconclusive(reason):
                 .inconclusive(productID: productID, reason: reason)
-            case let .manuallyConfirmed(reason, observationCount):
-                .manuallyConfirmed(productID: productID, reason: reason, observationCount: observationCount)
+            case let .manuallyConfirmed(reason, observationCount, priorAssessment):
+                .manuallyConfirmed(
+                    productID: productID,
+                    reason: reason,
+                    observationCount: observationCount,
+                    priorAssessment: priorAssessment
+                )
             case let .cancelled(reason):
                 .cancelled(productID: productID, reason: reason)
             }
         }
+    }
+
+    /// The machine read a human overrode. Only the reads that withhold support appear here: evidence that
+    /// supported the item needs no override.
+    public enum MachineAssessment: Codable, Equatable, Sendable {
+        case flagMismatch(observedLabels: [String])
+        case inconclusive(reason: VerificationOutcome.InconclusiveReason)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, productID, expectedLabel, openedAt, deadline, observations, resolution, isWindowClosed
     }
 
     public init(
@@ -104,7 +126,8 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
         openedAt: Date,
         deadline: Date,
         observations: [CartObservation] = [],
-        resolution: Resolution? = nil
+        resolution: Resolution? = nil,
+        isWindowClosed: Bool = false
     ) {
         self.id = id
         self.productID = productID
@@ -113,6 +136,23 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
         self.deadline = deadline
         self.observations = observations
         self.resolution = resolution
+        self.isWindowClosed = isWindowClosed
+    }
+
+    /// Decodes through the memberwise initializer, defaulting `isWindowClosed` for attempts written before the
+    /// flag existed, and through `CartObservation`'s validating decoder for the observations.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(UUID.self, forKey: .id),
+            productID: try container.decode(ProductID.self, forKey: .productID),
+            expectedLabel: try container.decode(String.self, forKey: .expectedLabel),
+            openedAt: try container.decode(Date.self, forKey: .openedAt),
+            deadline: try container.decode(Date.self, forKey: .deadline),
+            observations: try container.decode([CartObservation].self, forKey: .observations),
+            resolution: try container.decodeIfPresent(Resolution.self, forKey: .resolution),
+            isWindowClosed: try container.decodeIfPresent(Bool.self, forKey: .isWindowClosed) ?? false
+        )
     }
 
     /// True while the attempt ended on evidence the machine could not settle, so an operator still owes it a
@@ -121,6 +161,16 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
         switch resolution {
         case .flagMismatch, .inconclusive: true
         case .machineSupported, .manuallyConfirmed, .cancelled, nil: false
+        }
+    }
+
+    /// The non-supporting machine read a human confirmation would override, or `nil` when the attempt holds no
+    /// decision or one that already supported the item.
+    fileprivate var overrideAssessment: MachineAssessment? {
+        switch resolution {
+        case let .flagMismatch(observedLabels): .flagMismatch(observedLabels: observedLabels)
+        case let .inconclusive(reason): .inconclusive(reason: reason)
+        case .machineSupported, .manuallyConfirmed, .cancelled, nil: nil
         }
     }
 
@@ -143,6 +193,13 @@ public struct VerificationAttempt: Codable, Equatable, Sendable {
     fileprivate func resolving(_ resolution: Resolution) -> VerificationAttempt {
         var copy = self
         copy.resolution = resolution
+        return copy
+    }
+
+    /// The same attempt with its observation window latched shut.
+    fileprivate func closingWindow() -> VerificationAttempt {
+        var copy = self
+        copy.isWindowClosed = true
         return copy
     }
 }
@@ -209,14 +266,21 @@ public enum VerificationOutcome: Codable, Equatable, Sendable {
     case flagMismatch(productID: ProductID, observedLabels: [String])
     case inconclusive(productID: ProductID, reason: InconclusiveReason)
     /// A human settled the attempt. `observationCount` is how many observations the attempt held when they did,
-    /// so a confirmation of zero evidence stays distinguishable from one the camera backed up forever.
-    case manuallyConfirmed(productID: ProductID, reason: String, observationCount: Int)
+    /// so a confirmation of zero evidence stays distinguishable from one the camera backed up forever, and
+    /// `priorAssessment` is the non-supporting machine read they overrode, so a confirmation after a mismatch
+    /// stays distinguishable from one after low-confidence evidence.
+    case manuallyConfirmed(
+        productID: ProductID,
+        reason: String,
+        observationCount: Int,
+        priorAssessment: VerificationAttempt.MachineAssessment?
+    )
     case cancelled(productID: ProductID, reason: String)
 
     /// True when a human settled the attempt with no camera observation behind it, so the addition rests on the
     /// operator alone and any screen, receipt or log can say so plainly.
     public var confirmedWithoutEvidence: Bool {
-        if case let .manuallyConfirmed(_, _, observationCount) = self { return observationCount == 0 }
+        if case let .manuallyConfirmed(_, _, observationCount, _) = self { return observationCount == 0 }
         return false
     }
 
@@ -281,6 +345,14 @@ public enum VerificationRejection: Error, Equatable, Sendable {
 /// Machine evidence is the only thing refused after a resolution: `.flagMismatch` and `.inconclusive` are
 /// review-required rather than final, and `manualConfirm` or `cancel` settles them. `.machineSupported`,
 /// `.manuallyConfirmed` and `.cancelled` are final and admit nothing further.
+///
+/// ## Clock
+///
+/// Every call takes `now` from the caller and treats it as the session clock, authoritative over the timestamps
+/// inside observations: freshness is measured from it, and it decides whether a window is still open. Integration
+/// must therefore pass one consistent clock source for a whole attempt. A `now` that jumps ahead past the deadline
+/// closes that attempt's window for good, and one that arrives with a future timestamp does the same even if the
+/// clock is later corrected.
 public struct VerificationSession: Sendable {
     public let policy: VerificationPolicy
 
@@ -288,18 +360,14 @@ public struct VerificationSession: Sendable {
     /// waiting for a human. A final resolution leaves this map.
     public private(set) var pending: [ProductID: VerificationAttempt]
 
-    /// Attempts whose decision is final, so acting on a stale copy is reported instead of silently ignored.
+    /// Attempts whose decision is final, so acting on a stale copy is reported instead of silently ignored. Unlike
+    /// the shut-window latch, this tracks attempts that left `pending`, which a session cannot keep otherwise.
     private var closedAttemptIDs: Set<UUID>
-
-    /// Attempts whose deadline the session has already seen pass. A later call with an earlier clock cannot
-    /// reopen a window that has closed.
-    private var closedWindowIDs: Set<UUID>
 
     public init(policy: VerificationPolicy = .standard) {
         self.policy = policy
         pending = [:]
         closedAttemptIDs = []
-        closedWindowIDs = []
     }
 
     /// Opens the observation window for one product, with its deadline `policy.attemptTimeout` after `now`.
@@ -326,6 +394,9 @@ public struct VerificationSession: Sendable {
     /// Returns the outcome that decided the attempt, or `nil` while it stays open. Throws
     /// `.observationAfterResolution` once any decision exists, `.attemptExpired` at or after the deadline, and
     /// `.noPendingAttempt` / `.agreedLabelMismatch` when `attempt` is not the pending one for its product.
+    ///
+    /// Recording past the deadline latches the window shut before throwing, so an item presented late has to be
+    /// settled by `expire` or a human, never by evidence that arrives with an earlier clock.
     @discardableResult
     public mutating func record(
         observation: CartObservation,
@@ -338,8 +409,8 @@ public struct VerificationSession: Sendable {
         }
         guard current.expectedLabel == attempt.expectedLabel else { throw VerificationRejection.agreedLabelMismatch }
         guard current.resolution == nil else { throw VerificationRejection.observationAfterResolution }
-        guard !closedWindowIDs.contains(current.id), now < current.deadline else {
-            closedWindowIDs.insert(current.id)
+        guard !current.isWindowClosed, now < current.deadline else {
+            pending[current.productID] = current.closingWindow()
             throw VerificationRejection.attemptExpired
         }
 
@@ -357,8 +428,8 @@ public struct VerificationSession: Sendable {
     public mutating func retry(attempt: VerificationAttempt, now: Date) throws -> VerificationAttempt {
         let current = try pendingAttempt(matching: attempt)
         guard current.resolution == nil else { throw VerificationRejection.attemptAlreadyResolved }
-        guard !closedWindowIDs.contains(current.id), now < current.deadline else {
-            closedWindowIDs.insert(current.id)
+        guard !current.isWindowClosed, now < current.deadline else {
+            pending[current.productID] = current.closingWindow()
             throw VerificationRejection.attemptExpired
         }
         let restarted = current.clearingObservations()
@@ -381,8 +452,10 @@ public struct VerificationSession: Sendable {
     /// The reason is required and is carried into the outcome; a blank reason throws `.missingReason`. A
     /// confirmation with no observations is allowed, because a camera that sees nothing must not freeze the cart.
     /// That case is recorded as `.manuallyConfirmed(observationCount: 0)`, so nobody has to guess later whether
-    /// the camera backed the addition up. `now` reads the operator's clock; it never gates the confirmation, since
-    /// an operator can still see the item after the deadline.
+    /// the camera backed the addition up. When the attempt already carries a non-supporting machine read, that
+    /// read travels into the outcome as `priorAssessment`, so a confirmation after a mismatch still says which
+    /// labels the camera flagged. `now` reads the operator's clock; it never gates the confirmation, since an
+    /// operator can still see the item after the deadline.
     @discardableResult
     public mutating func manualConfirm(
         attempt: VerificationAttempt,
@@ -396,7 +469,11 @@ public struct VerificationSession: Sendable {
             throw VerificationRejection.attemptAlreadyResolved
         }
         return apply(
-            .manuallyConfirmed(reason: trimmed, observationCount: current.observations.count),
+            .manuallyConfirmed(
+                reason: trimmed,
+                observationCount: current.observations.count,
+                priorAssessment: current.overrideAssessment
+            ),
             to: current
         )
     }
@@ -414,10 +491,8 @@ public struct VerificationSession: Sendable {
     ) throws -> VerificationOutcome {
         let current = try pendingAttempt(matching: attempt)
         guard current.resolution == nil else { throw VerificationRejection.attemptAlreadyResolved }
-        if reason == .timedOut {
-            closedWindowIDs.insert(current.id)
-        }
-        return apply(.inconclusive(reason: reason), to: current)
+        let concluded = reason == .timedOut ? current.closingWindow() : current
+        return apply(.inconclusive(reason: reason), to: concluded)
     }
 
     /// Records `.inconclusive(.timedOut)` for every open attempt whose deadline has passed, oldest deadline
@@ -432,10 +507,7 @@ public struct VerificationSession: Sendable {
             .sorted { lhs, rhs in
                 lhs.deadline == rhs.deadline ? lhs.productID.rawValue < rhs.productID.rawValue : lhs.deadline < rhs.deadline
             }
-        return due.map { attempt in
-            closedWindowIDs.insert(attempt.id)
-            return apply(.inconclusive(reason: .timedOut), to: attempt)
-        }
+        return due.map { apply(.inconclusive(reason: .timedOut), to: $0.closingWindow()) }
     }
 
     // MARK: Resolution
