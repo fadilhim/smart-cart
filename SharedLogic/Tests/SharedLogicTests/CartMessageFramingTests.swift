@@ -8,8 +8,14 @@ import Testing
     #expect(try decoder.feed(CartMessageFraming.encode(message)) == [message])
 }
 
+@Test func challengeRoundTrip() throws {
+    let challenge = CartChallenge(cartPeerID: UUID(), sessionID: UUID(), challenge: Data(repeating: 1, count: 32), cartSalt: Data(repeating: 2, count: 32))
+    var decoder = CartMessageFrameDecoder()
+    #expect(try decoder.feed(CartMessageFraming.encode(.challenge(challenge))) == [.challenge(challenge)])
+}
+
 @Test func frameSplitAtEveryByteBoundary() throws {
-    let hello = CartHello(role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data([4]), pairingProof: Data([1, 2, 3]))
+    let hello = CartHello(role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data([4]), phoneSalt: Data([5]), pairingProof: Data([1, 2, 3]))
     let frame = try CartMessageFraming.encode(.hello(hello))
     for boundary in 0...frame.count {
         var decoder = CartMessageFrameDecoder()
@@ -20,9 +26,10 @@ import Testing
 }
 
 @Test func concatenatedFrames() throws {
-    let frame = try CartMessageFraming.encode(.ping) + CartMessageFraming.encode(.helloAck)
+    let ack = CartHelloAck(sessionID: UUID(), revision: 3, cartProof: Data([1, 2, 3]))
+    let frame = try CartMessageFraming.encode(.ping) + CartMessageFraming.encode(.helloAck(ack))
     var decoder = CartMessageFrameDecoder()
-    #expect(try decoder.feed(frame) == [.ping, .helloAck])
+    #expect(try decoder.feed(frame) == [.ping, .helloAck(ack)])
 }
 
 @Test func oversizedFrameRejected() throws {
@@ -39,7 +46,7 @@ func invalidBodyRejected(body: Data) throws {
 }
 
 @Test func unsupportedVersionRejected() throws {
-    let frame = try CartMessageFraming.encode(.hello(CartHello(version: 999, role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data(), pairingProof: Data())))
+    let frame = try CartMessageFraming.encode(.hello(CartHello(version: 999, role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data(), phoneSalt: Data(), pairingProof: Data())))
     var decoder = CartMessageFrameDecoder()
     #expect(throws: CartProtocolError.unsupportedVersion(999)) { try decoder.feed(frame) }
 }

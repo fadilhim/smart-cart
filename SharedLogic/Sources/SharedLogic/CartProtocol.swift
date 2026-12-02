@@ -8,7 +8,29 @@ public enum CartPeerRole: String, Codable, Sendable {
     case cart, phone
 }
 
-/// A handshake carrying an invitation proof, never the invitation secret itself.
+/// The cart's opening message. The cart speaks first so the phone can bind a challenge it did not choose.
+public struct CartChallenge: Codable, Equatable, Sendable {
+    public let version: Int
+    public let cartPeerID: UUID
+    public let sessionID: UUID
+    public let challenge: Data
+    public let cartSalt: Data
+
+    public init(version: Int = cartProtocolVersion, cartPeerID: UUID, sessionID: UUID, challenge: Data, cartSalt: Data) {
+        self.version = version
+        self.cartPeerID = cartPeerID
+        self.sessionID = sessionID
+        self.challenge = challenge
+        self.cartSalt = cartSalt
+    }
+
+    public func validateVersion() throws {
+        guard version == cartProtocolVersion else { throw CartProtocolError.unsupportedVersion(version) }
+    }
+}
+
+/// The phone's answer: it echoes the challenge and proves knowledge of the invitation secret.
+/// Salts and the challenge are not validated here; the proof covers them.
 public struct CartHello: Codable, Equatable, Sendable {
     public let version: Int
     public let role: CartPeerRole
@@ -16,20 +38,35 @@ public struct CartHello: Codable, Equatable, Sendable {
     public let invitationID: UUID
     public let sessionID: UUID
     public let challenge: Data
+    public let phoneSalt: Data
     public let pairingProof: Data
 
-    public init(version: Int = cartProtocolVersion, role: CartPeerRole, peerID: UUID, invitationID: UUID, sessionID: UUID, challenge: Data, pairingProof: Data) {
+    public init(version: Int = cartProtocolVersion, role: CartPeerRole, peerID: UUID, invitationID: UUID, sessionID: UUID, challenge: Data, phoneSalt: Data, pairingProof: Data) {
         self.version = version
         self.role = role
         self.peerID = peerID
         self.invitationID = invitationID
         self.sessionID = sessionID
         self.challenge = challenge
+        self.phoneSalt = phoneSalt
         self.pairingProof = pairingProof
     }
 
     public func validateVersion() throws {
         guard version == cartProtocolVersion else { throw CartProtocolError.unsupportedVersion(version) }
+    }
+}
+
+/// The cart's confirmation. `cartProof` proves the cart holds the same secret before the phone trusts it.
+public struct CartHelloAck: Codable, Equatable, Sendable {
+    public let sessionID: UUID
+    public let revision: UInt64
+    public let cartProof: Data
+
+    public init(sessionID: UUID, revision: UInt64, cartProof: Data) {
+        self.sessionID = sessionID
+        self.revision = revision
+        self.cartProof = cartProof
     }
 }
 
@@ -73,25 +110,30 @@ public struct CartRemoteError: Codable, Equatable, Sendable {
 
 /// A typed message on the cart connection.
 public enum CartProtocolMessage: Codable, Equatable, Sendable {
+    case challenge(CartChallenge)
     case hello(CartHello)
-    case helloAck
+    case helloAck(CartHelloAck)
     case snapshot(CartSnapshot)
     case error(CartRemoteError)
     case ping
 
     private enum CodingKeys: String, CodingKey { case kind, payload }
-    private enum Kind: String, Codable { case hello, helloAck, snapshot, error, ping }
+    private enum Kind: String, Codable { case challenge, hello, helloAck, snapshot, error, ping }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rawKind = try container.decode(String.self, forKey: .kind)
         guard let kind = Kind(rawValue: rawKind) else { throw CartProtocolError.unsupportedMessage(rawKind) }
         switch kind {
+        case .challenge:
+            let challenge = try container.decode(CartChallenge.self, forKey: .payload)
+            try challenge.validateVersion()
+            self = .challenge(challenge)
         case .hello:
             let hello = try container.decode(CartHello.self, forKey: .payload)
             try hello.validateVersion()
             self = .hello(hello)
-        case .helloAck: self = .helloAck
+        case .helloAck: self = .helloAck(try container.decode(CartHelloAck.self, forKey: .payload))
         case .snapshot: self = .snapshot(try container.decode(CartSnapshot.self, forKey: .payload))
         case .error: self = .error(try container.decode(CartRemoteError.self, forKey: .payload))
         case .ping: self = .ping
@@ -101,10 +143,15 @@ public enum CartProtocolMessage: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case .challenge(let value):
+            try container.encode(Kind.challenge, forKey: .kind)
+            try container.encode(value, forKey: .payload)
         case .hello(let value):
             try container.encode(Kind.hello, forKey: .kind)
             try container.encode(value, forKey: .payload)
-        case .helloAck: try container.encode(Kind.helloAck, forKey: .kind)
+        case .helloAck(let value):
+            try container.encode(Kind.helloAck, forKey: .kind)
+            try container.encode(value, forKey: .payload)
         case .snapshot(let value):
             try container.encode(Kind.snapshot, forKey: .kind)
             try container.encode(value, forKey: .payload)
