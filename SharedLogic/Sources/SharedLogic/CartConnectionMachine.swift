@@ -29,7 +29,11 @@ public struct CartConnectionMachine {
     private let invitation: PairingInvitation?
     private let credential: PairingCredential?
     /// The cart's durable session revision, echoed in the ack so the phone knows what it is joining.
-    private let revision: UInt64
+    ///
+    /// The cart keeps this current: a connection outlives many cart changes, so the ack is built from the
+    /// revision at the moment it is sent, not from whatever the revision was when the connection opened. The
+    /// phone passes the revision it already has and never changes it.
+    public var revision: UInt64
     private var challenge: CartChallenge?
     private var pendingHello: CartHello?
     private var invitationSpent = false

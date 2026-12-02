@@ -12,6 +12,62 @@ public enum CartMessageFraming {
         frame.append(body)
         return frame
     }
+
+    /// Decodes one whole frame, length prefix included, as produced by `encode`.
+    public static func decode(_ frame: Data) throws -> CartProtocolMessage {
+        guard frame.count >= 4 else { throw CartProtocolError.malformedMessage }
+        let declared = frame.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+        let body = frame.dropFirst(4)
+        guard declared == body.count else { throw CartProtocolError.malformedMessage }
+        return try decodeBody(Data(body))
+    }
+
+    /// Decodes one frame body: the bytes after the four-byte length. Callers that already split a stream into
+    /// outer frames use this so a body is not framed twice.
+    public static func decodeBody(_ body: Data) throws -> CartProtocolMessage {
+        do {
+            return try JSONDecoder().decode(CartProtocolMessage.self, from: body)
+        } catch let error as CartProtocolError {
+            throw error
+        } catch {
+            throw CartProtocolError.malformedMessage
+        }
+    }
+}
+
+/// Splits a byte stream into outer frames: four-byte big-endian length, then the body.
+///
+/// The payload is never interpreted here, because what a frame means can change between two frames of the same
+/// read: a phone reads the handshake as plaintext and every frame after the ack as sealed. A decoder that parsed
+/// a whole read at once would misread those trailing bytes.
+public struct CartOuterFrameDecoder {
+    private var buffer = Data()
+
+    public init() {}
+
+    /// Appends `bytes` and returns every whole frame now available, oldest first. A partial frame stays buffered
+    /// for the next call, so the caller can step frame by frame and change how it reads the frame in between.
+    public mutating func feed(_ bytes: Data) throws -> [Data] {
+        buffer.append(bytes)
+        var frames: [Data] = []
+        while buffer.count >= 4 {
+            let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+            guard length > 0 else { throw CartProtocolError.malformedMessage }
+            // Sealed frames are the largest frames on the wire, so this bound covers both kinds.
+            guard length <= CartSealedFraming.maximumSealedFrameSize else { throw CartProtocolError.frameTooLarge }
+            guard buffer.count >= 4 + length else { break }
+            let bodyStart = buffer.index(buffer.startIndex, offsetBy: 4)
+            let bodyEnd = buffer.index(bodyStart, offsetBy: length)
+            frames.append(Data(buffer[bodyStart..<bodyEnd]))
+            buffer.removeSubrange(buffer.startIndex..<bodyEnd)
+        }
+        return frames
+    }
+
+    /// Forgets any partial frame. Any error on the stream is fatal, so this is only for a fresh connection.
+    public mutating func reset() {
+        buffer.removeAll(keepingCapacity: true)
+    }
 }
 
 /// Incrementally parses bounded length-prefixed cart messages. Discard the decoder after any error.

@@ -58,3 +58,18 @@ func invalidBodyRejected(body: Data) throws {
     var decoder = CartMessageFrameDecoder()
     #expect(throws: CartProtocolError.unsupportedMessage("unknown")) { try decoder.feed(frame) }
 }
+
+@Test func outerFrameDecoderKeepsAPartialFrameAndSplitsAckFromSnapshot() throws {
+    let ack = CartHelloAck(sessionID: UUID(), revision: 1, cartProof: Data([1, 2, 3]))
+    let snapshot = CartSnapshot(sessionID: UUID(), revision: 1, cart: [CartSnapshotLine(productID: "899", quantity: 2)])
+    // The cart sends the ack and then the first sealed snapshot straight after it, so both can land in one read.
+    let bytes = try CartMessageFraming.encode(.helloAck(ack)) + CartMessageFraming.encode(.snapshot(snapshot))
+
+    var decoder = CartOuterFrameDecoder()
+    // Half a frame is not a frame: it stays buffered until the rest arrives.
+    #expect(try decoder.feed(Data(bytes.prefix(6))).isEmpty)
+    let frames = try decoder.feed(Data(bytes.dropFirst(6)))
+    #expect(frames.count == 2)
+    #expect(try CartMessageFraming.decodeBody(frames[0]) == .helloAck(ack))
+    #expect(try CartMessageFraming.decodeBody(frames[1]) == .snapshot(snapshot))
+}
