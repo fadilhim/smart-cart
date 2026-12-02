@@ -349,7 +349,10 @@ final class CompanionClient: ObservableObject {
                 try credentialStore.delete()
             }
         } catch {
+            // The credential rollback failed, so the new credential is still stored. Keep the matching
+            // cart identity rather than pairing the old cart with a credential it never issued.
             pairingError = "Could not undo the pairing credential."
+            return
         }
         boundCartPeerID = provisional.cartPeerBefore
     }
