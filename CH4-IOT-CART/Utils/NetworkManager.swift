@@ -202,8 +202,15 @@ final class CompanionClient: ObservableObject {
         }
         for frame in frames {
             do {
-                // Authenticated and replay-checked. Cart commands arrive here in slice 2.
-                _ = try cartToPhone?.open(frame)
+                // Authenticated and replay-checked. Cart commands arrive here in slice 2; a
+                // remote error is the one sealed message this slice acts on.
+                guard let plaintext = try cartToPhone?.open(frame) else { continue }
+                for message in try messageDecoder.feed(plaintext) {
+                    if case .error(let remote) = message {
+                        dropConnection(message: remote.message)
+                        return
+                    }
+                }
             } catch {
                 dropConnection(message: "The cart connection failed authentication.")
                 return

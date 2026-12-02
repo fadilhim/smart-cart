@@ -185,7 +185,12 @@ final class CartServer: ObservableObject {
         }
         for message in messages {
             // The machine keeps the salts private, so the connection record keeps the raw hello.
-            if case .hello(let hello) = message { peer.hello = hello }
+            // Capture the secret here too: the live invitation is cleared once pairing completes,
+            // and the streams must derive from the secret this hello was actually verified against.
+            if case .hello(let hello) = message {
+                peer.hello = hello
+                peer.secret = peer.secret ?? pairingSecret(for: hello)
+            }
             do {
                 let responses = try peer.machine.handle(message)
                 if case .established = peer.machine.state, peer.phoneToCart == nil { deriveStreams(peer) }
@@ -225,7 +230,7 @@ final class CartServer: ObservableObject {
     /// its own derived key. The machine has already checked both salts are 32 bytes.
     private func deriveStreams(_ peer: PeerSession) {
         guard peer.phoneToCart == nil, let hello = peer.hello, let challenge = peer.challenge,
-              let secret = pairingSecret(for: hello) else { return }
+              let secret = peer.secret else { return }
         peer.phoneToCart = try? CartAuthenticatedStream(invitationSecret: secret, connectionSalt: hello.phoneSalt, direction: .phoneToCart)
         peer.cartToPhone = try? CartAuthenticatedStream(invitationSecret: secret, connectionSalt: challenge.cartSalt, direction: .cartToPhone)
     }
@@ -312,8 +317,17 @@ final class CartServer: ObservableObject {
     }
 
     /// Sends a final error and closes once it is written, so the phone sees the reason.
+    /// Sealed once the streams exist: the phone stops parsing plaintext frames after the ack.
     private func fail(_ peer: PeerSession, code: CartRemoteError.Code, message: String) {
-        let frame = try? CartMessageFraming.encode(.error(CartRemoteError(code: code, message: message)))
+        let error = CartRemoteError(code: code, message: message)
+        var frame = try? CartMessageFraming.encode(.error(error))
+        if var stream = peer.cartToPhone, peer.phoneToCart != nil,
+           let plaintext = frame,
+           let sealed = try? stream.seal(plaintext),
+           let sealedFrame = try? CartSealedFraming.encode(sealed) {
+            peer.cartToPhone = stream
+            frame = sealedFrame
+        }
         if let frame {
             peer.connection.send(content: frame, completion: .contentProcessed { _ in peer.connection.cancel() })
         } else {
@@ -381,6 +395,8 @@ private final class PeerSession {
     var sealedDecoder = CartSealedFrameDecoder()
     var challenge: CartChallenge?
     var hello: CartHello?
+    /// The secret the accepted hello was signed with, kept so stream derivation never re-resolves it.
+    var secret: Data?
     /// Reads phone frames. The cart's outbound stream is derived alongside it, ready for slice 2.
     var phoneToCart: CartAuthenticatedStream?
     var cartToPhone: CartAuthenticatedStream?
