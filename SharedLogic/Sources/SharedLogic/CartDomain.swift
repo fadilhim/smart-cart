@@ -111,8 +111,20 @@ public struct Catalog: Sendable {
 
 // MARK: - Cart
 
-/// One product's units in the cart. A line never holds fewer than one unit: removing the last unit
-/// removes the line, so quantities below one are raised to one rather than stored.
+/// A cart state the domain refuses to hold. `Cart` validates on construction and on decode, so a cart that
+/// exists is always one the processor could have produced.
+public enum CartValidationError: Error, Equatable, Sendable {
+    /// Two lines claim the same product. Totals and quantities would then depend on which line is read first.
+    case duplicateProductID(ProductID)
+    /// A line outside `CartCommandProcessor.quantityRange`.
+    case quantityOutOfRange(ProductID, Int)
+    /// More lines than `CartCommandProcessor.maximumDistinctLines`.
+    case tooManyLines(Int)
+}
+
+/// One product's units in the cart. The initializer raises a count below one, so an empty line cannot be built by
+/// accident, and the decoder refuses anything outside `CartCommandProcessor.quantityRange` instead of clamping it.
+/// A count above `CartCommandProcessor.maximumLineQuantity` never reaches the cart: `Cart` refuses such a line.
 public struct CartLine: Codable, Equatable, Sendable {
     public let productID: ProductID
     public let quantity: Int
@@ -120,6 +132,19 @@ public struct CartLine: Codable, Equatable, Sendable {
     public init(productID: ProductID, quantity: Int) {
         self.productID = productID
         self.quantity = max(1, quantity)
+    }
+
+    /// Refuses a quantity outside `CartCommandProcessor.quantityRange` instead of clamping it, so a stored cart
+    /// that could never have been produced fails to decode rather than being silently edited.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let productID = try container.decode(ProductID.self, forKey: .productID)
+        let quantity = try container.decode(Int.self, forKey: .quantity)
+        guard CartCommandProcessor.quantityRange.contains(quantity) else {
+            throw CartValidationError.quantityOutOfRange(productID, quantity)
+        }
+        self.productID = productID
+        self.quantity = quantity
     }
 }
 
@@ -132,9 +157,40 @@ public struct Cart: Codable, Equatable, Sendable {
     public let lines: [CartLine]
     public let revision: UInt64
 
-    public init(lines: [CartLine] = [], revision: UInt64 = 0) {
+    /// Throws `CartValidationError` when `lines` break the invariants the processor relies on.
+    public init(lines: [CartLine] = [], revision: UInt64 = 0) throws {
+        var seen: Set<ProductID> = []
+        seen.reserveCapacity(lines.count)
+        for line in lines {
+            guard CartCommandProcessor.quantityRange.contains(line.quantity) else {
+                throw CartValidationError.quantityOutOfRange(line.productID, line.quantity)
+            }
+            guard seen.insert(line.productID).inserted else {
+                throw CartValidationError.duplicateProductID(line.productID)
+            }
+        }
+        guard lines.count <= CartCommandProcessor.maximumDistinctLines else {
+            throw CartValidationError.tooManyLines(lines.count)
+        }
         self.lines = lines
         self.revision = revision
+    }
+
+    /// Answers a cart built by the processor from lines it has already range-checked, deduplicated and capped.
+    /// Only `CartCommandProcessor` may use this: everywhere else the throwing initializer is required.
+    fileprivate init(validatedLines lines: [CartLine], revision: UInt64) {
+        self.lines = lines
+        self.revision = revision
+    }
+
+    /// A decoded cart is untrusted input, so decoding runs the same validation as the initializer instead of
+    /// accepting whatever the store or the wire held.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            lines: container.decode([CartLine].self, forKey: .lines),
+            revision: container.decode(UInt64.self, forKey: .revision)
+        )
     }
 
     /// Sums every line at its catalog price. Throws `.unknownProduct` when a line has left the catalog
@@ -265,6 +321,11 @@ public enum CartCommandResult: Equatable, Sendable {
 ///
 /// The app layer persists these receipts so duplicate protection survives a relaunch; persistence is
 /// deliberately not part of this type.
+///
+/// The eviction boundary is real, not theoretical: once a receipt is evicted its command id is unknown again,
+/// so a retry of that command is judged as a fresh command. It is then refused as `staleRevision` while the
+/// cart has moved on, and applies a second time only if the caller re-sends it with the cart's current
+/// revision. Duplicate protection therefore lasts exactly as long as the journal remembers the receipt.
 public struct CartCommandJournal: Sendable {
     public let maximumEntries: Int
 
@@ -306,6 +367,10 @@ public struct CartCommandJournal: Sendable {
 /// - `evaluate` is the pure rule set: same command, cart, catalog and journal always give the same result.
 /// - `apply` is `evaluate` plus journalling, for callers that hold the processor.
 ///
+/// Both require a validated `Cart`: one built or decoded through `Cart` itself, which refuses duplicate
+/// product ids, quantities outside `quantityRange` and carts over `maximumDistinctLines`. The rules below trust
+/// those invariants instead of re-checking them on every command.
+///
 /// Checks run in this order, and the first failure answers the command:
 /// 1. known command id (a retry gets its original answer even though the revision has since moved),
 /// 2. `expectedRevision` against `cart.revision`,
@@ -313,9 +378,9 @@ public struct CartCommandJournal: Sendable {
 public struct CartCommandProcessor: Sendable {
     /// A command may ask for 1...99 units.
     public static let quantityRange = 1...99
-    /// A line may hold at most 99 units.
+    /// A line may hold at most 99 units. Also the cap a validated cart line must respect.
     public static let maximumLineQuantity = 99
-    /// A cart may hold at most 50 distinct lines.
+    /// A cart may hold at most 50 distinct lines. Also the cap a validated cart must respect.
     public static let maximumDistinctLines = 50
 
     public let catalog: Catalog
@@ -328,6 +393,9 @@ public struct CartCommandProcessor: Sendable {
 
     /// Applies `command` to `cart` and journals the receipt when the cart changed. Never returns a new
     /// cart without a receipt.
+    ///
+    /// `cart` must be a validated cart: the rules rely on there being no duplicate product, no line outside
+    /// `quantityRange`, and no more than `maximumDistinctLines` lines before the command runs.
     public mutating func apply(_ command: CartCommand, to cart: Cart) -> CartCommandResult {
         let result = Self.evaluate(command, cart: cart, catalog: catalog, journal: journal)
         if case let .applied(_, receipt) = result {
@@ -342,6 +410,7 @@ public struct CartCommandProcessor: Sendable {
         catalog: Catalog,
         journal: CartCommandJournal
     ) -> CartCommandResult {
+        // `cart` is validated by construction, so the content checks below can assume its invariants.
         if let receipt = journal.receipt(for: command.id) {
             guard receipt.command == command else {
                 return .rejected(.duplicateIDWithDifferentContent, cart: cart)
@@ -376,7 +445,13 @@ public struct CartCommandProcessor: Sendable {
         }
 
         let existingIndex = cart.lines.firstIndex { $0.productID == productID }
-        let resultingQuantity = (existingIndex.map { cart.lines[$0].quantity } ?? 0) + quantity
+        let existingQuantity = existingIndex.map { cart.lines[$0].quantity } ?? 0
+        // Reporting overflow instead of adding: a quantity that somehow slipped past the range check must be
+        // refused, never allowed to trap the process.
+        let (resultingQuantity, quantityOverflowed) = existingQuantity.addingReportingOverflow(quantity)
+        guard !quantityOverflowed else {
+            return .rejected(.arithmeticOverflow, cart: cart)
+        }
         guard resultingQuantity <= maximumLineQuantity else {
             return .rejected(.quantityExceedsLimit, cart: cart)
         }
@@ -439,7 +514,7 @@ public struct CartCommandProcessor: Sendable {
             return .rejected(.arithmeticOverflow, cart: cart)
         }
 
-        let nextCart = Cart(lines: lines, revision: nextRevision)
+        let nextCart = Cart(validatedLines: lines, revision: nextRevision)
         do {
             _ = try nextCart.total(in: catalog)
         } catch let rejection as CartCommandRejection {

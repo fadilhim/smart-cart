@@ -34,7 +34,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func totalSumsTwoLines() throws {
-    let cart = Cart(lines: [
+    let cart = try Cart(lines: [
         CartLine(productID: indomie, quantity: 2),
         CartLine(productID: aqua, quantity: 1),
     ])
@@ -42,12 +42,12 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func totalRejectsProductMissingFromCatalog() throws {
-    let cart = Cart(lines: [CartLine(productID: missing, quantity: 1)])
+    let cart = try Cart(lines: [CartLine(productID: missing, quantity: 1)])
     #expect(throws: CartCommandRejection.unknownProduct) { try cart.total(in: makeCatalog()) }
 }
 
 @Test func unknownProductIsRejectedWithoutTouchingTheCart() throws {
-    let cart = Cart(revision: 3)
+    let cart = try Cart(revision: 3)
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let added = processor.apply(add(missing, 1, at: 3), to: cart)
@@ -58,7 +58,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func commandQuantityOutsideOneToNinetyNineIsRejected() throws {
-    let cart = Cart()
+    let cart = try Cart()
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     #expect(processor.apply(add(indomie, 0, at: 0), to: cart) == .rejected(.quantityOutOfRange, cart: cart))
@@ -68,14 +68,14 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func lineQuantityAboveNinetyNineIsRejected() throws {
-    let cart = Cart(lines: [CartLine(productID: indomie, quantity: 98)])
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 98)])
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     #expect(processor.apply(add(indomie, 2, at: 0), to: cart) == .rejected(.quantityExceedsLimit, cart: cart))
 }
 
 @Test func lineQuantityMayReachNinetyNine() throws {
-    let cart = Cart(lines: [CartLine(productID: indomie, quantity: 98)])
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 98)])
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     guard case let .applied(next, _) = processor.apply(add(indomie, 1, at: 0), to: cart) else {
@@ -87,7 +87,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func removingMoreThanPresentIsRejected() throws {
-    let cart = Cart(lines: [CartLine(productID: indomie, quantity: 2)])
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 2)])
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     #expect(processor.apply(remove(indomie, 3, at: 0), to: cart) == .rejected(.wouldGoNegative, cart: cart))
@@ -98,7 +98,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
     let products = (0..<CartCommandProcessor.maximumDistinctLines + 1).map {
         CatalogProduct(productID: ProductID("sku-\($0)"), displayName: "Item \($0)", unitPrice: Money(amount: 1_000))
     }
-    let fullCart = Cart(
+    let fullCart = try Cart(
         lines: products.dropLast().map { CartLine(productID: $0.productID, quantity: 1) },
         revision: 7
     )
@@ -115,7 +115,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func staleRevisionIsRejectedWithoutMutating() throws {
-    let cart = Cart(lines: [CartLine(productID: indomie, quantity: 1)], revision: 4)
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 1)], revision: 4)
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let result = processor.apply(add(aqua, 1, at: 3), to: cart)
@@ -124,7 +124,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func staleRevisionThenFreshRevisionRetryApplies() throws {
-    let cart = Cart(revision: 2)
+    let cart = try Cart(revision: 2)
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let stale = processor.apply(add(indomie, 2, at: 1), to: cart)
@@ -139,7 +139,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func retryIsRecognisedBeforeTheRevisionCheck() throws {
-    let cart = Cart()
+    let cart = try Cart()
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let command = add(indomie, 1, at: 0)
@@ -154,7 +154,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func retryReturnsTheOriginalReceiptAndDoesNotMutate() throws {
-    let cart = Cart()
+    let cart = try Cart()
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let command = add(aqua, 3, at: 0)
@@ -169,7 +169,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func reusingACommandIDWithDifferentContentIsRejected() throws {
-    let cart = Cart()
+    let cart = try Cart()
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let commandID = UUID()
@@ -183,7 +183,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func appliedCommandAdvancesRevisionByOne() throws {
-    let cart = Cart(revision: 5)
+    let cart = try Cart(revision: 5)
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     guard case let .applied(next, receipt) = processor.apply(add(indomie, 1, at: 5), to: cart) else {
@@ -196,7 +196,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func rejectedCommandLeavesRevisionAlone() throws {
-    let cart = Cart(lines: [CartLine(productID: indomie, quantity: 2)], revision: 9)
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 2)], revision: 9)
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let result = processor.apply(remove(indomie, 5, at: 9), to: cart)
@@ -213,7 +213,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
     let catalog = try Catalog(products: [
         CatalogProduct(productID: pricey, displayName: "Pallet", unitPrice: Money(amount: .max)),
     ])
-    let cart = Cart()
+    let cart = try Cart()
     var processor = CartCommandProcessor(catalog: catalog)
 
     #expect(throws: CartCommandRejection.arithmeticOverflow) {
@@ -223,7 +223,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func receiptCarriesEverythingARetryNeeds() throws {
-    let cart = Cart(lines: [CartLine(productID: indomie, quantity: 1)], revision: 2)
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 1)], revision: 2)
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let command = add(aqua, 2, at: 2, source: .phoneRequest)
@@ -243,7 +243,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 }
 
 @Test func hundredRetriesApplyExactlyOnce() throws {
-    let cart = Cart()
+    let cart = try Cart()
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
     let command = add(indomie, 2, at: 0)
@@ -263,7 +263,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 @Test func removingAndReaddingMovesTheLineToTheEnd() throws {
     var processor = CartCommandProcessor(catalog: try makeCatalog())
 
-    guard case let .applied(one, _) = processor.apply(add(indomie, 1, at: 0), to: Cart()) else {
+    guard case let .applied(one, _) = processor.apply(add(indomie, 1, at: 0), to: try Cart()) else {
         Issue.record("expected the first add to apply")
         return
     }
@@ -286,7 +286,7 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
 
 @Test func journalEvictsTheOldestReceiptAtItsBound() throws {
     var processor = CartCommandProcessor(catalog: try makeCatalog(), journal: CartCommandJournal(maximumEntries: 2))
-    var cart = Cart()
+    var cart = try Cart()
     var receipts: [CartCommandReceipt] = []
 
     for revision in 0..<3 {
@@ -301,4 +301,92 @@ private func appliedReceipt(_ result: CartCommandResult) -> CartCommandReceipt? 
     #expect(processor.journal.count == 2)
     #expect(processor.journal.receipt(for: receipts[0].commandID) == nil)
     #expect(processor.journal.receipt(for: receipts[2].commandID) == receipts[2])
+}
+
+// MARK: - Untrusted input
+
+@Test func cartInitializerRejectsDuplicateProductIDs() throws {
+    let line = CartLine(productID: indomie, quantity: 1)
+    #expect(throws: CartValidationError.duplicateProductID(indomie)) {
+        try Cart(lines: [line, line])
+    }
+}
+
+@Test func cartDecodingRejectsDuplicateProductIDs() throws {
+    let json = #"{"lines":[{"productID":"\#(indomie.rawValue)","quantity":1},{"productID":"\#(indomie.rawValue)","quantity":2}],"revision":0}"#
+    #expect(throws: CartValidationError.duplicateProductID(indomie)) {
+        try JSONDecoder().decode(Cart.self, from: Data(json.utf8))
+    }
+}
+
+@Test func cartDecodingRejectsAZeroQuantityLine() throws {
+    let json = #"{"lines":[{"productID":"\#(aqua.rawValue)","quantity":0}],"revision":0}"#
+    #expect(throws: CartValidationError.quantityOutOfRange(aqua, 0)) {
+        try JSONDecoder().decode(Cart.self, from: Data(json.utf8))
+    }
+}
+
+@Test func cartDecodingRejectsMoreLinesThanTheCartAllows() throws {
+    let lines = (0...CartCommandProcessor.maximumDistinctLines).map { index in
+        #"{"productID":"sku-\#(index)","quantity":1}"#
+    }
+    let json = #"{"lines":[\#(lines.joined(separator: ","))],"revision":0}"#
+    #expect(throws: CartValidationError.tooManyLines(CartCommandProcessor.maximumDistinctLines + 1)) {
+        try JSONDecoder().decode(Cart.self, from: Data(json.utf8))
+    }
+}
+
+@Test func aValidCartStillRoundTripsThroughJSON() throws {
+    let cart = try Cart(lines: [CartLine(productID: indomie, quantity: 2), CartLine(productID: aqua, quantity: 1)], revision: 7)
+    let decoded = try JSONDecoder().decode(Cart.self, from: JSONEncoder().encode(cart))
+    #expect(decoded == cart)
+}
+
+@Test func hugeCommandQuantityIsRejectedWithoutTrapping() throws {
+    let cart = try Cart()
+    var processor = CartCommandProcessor(catalog: try makeCatalog())
+    #expect(processor.apply(add(indomie, Int.max, at: 0), to: cart) == .rejected(.quantityOutOfRange, cart: cart))
+}
+
+// MARK: - Journal eviction boundary
+
+@Test func retryAfterJournalEvictionIsRejectedAsStale() throws {
+    var processor = CartCommandProcessor(catalog: try makeCatalog(), journal: CartCommandJournal(maximumEntries: 1))
+    let first = add(indomie, 1, at: 0)
+
+    guard case let .applied(cart1, _) = processor.apply(first, to: try Cart()) else {
+        Issue.record("expected the first command to apply")
+        return
+    }
+    // The second command evicts the first receipt, so the first command id is unknown again.
+    guard case let .applied(cart2, _) = processor.apply(add(aqua, 1, at: 1), to: cart1) else {
+        Issue.record("expected the second command to apply")
+        return
+    }
+    #expect(processor.apply(first, to: cart2) == .rejected(.staleRevision(current: 2), cart: cart2))
+}
+
+@Test func retryAfterJournalEvictionAppliesAgainWhenTheRevisionIsCurrent() throws {
+    var processor = CartCommandProcessor(catalog: try makeCatalog(), journal: CartCommandJournal(maximumEntries: 1))
+    let first = add(indomie, 1, at: 0)
+
+    guard case let .applied(cart1, _) = processor.apply(first, to: try Cart()) else {
+        Issue.record("expected the first command to apply")
+        return
+    }
+    guard case let .applied(cart2, _) = processor.apply(add(aqua, 1, at: 1), to: cart1) else {
+        Issue.record("expected the second command to apply")
+        return
+    }
+
+    // Same id, refreshed revision: with the receipt evicted this is indistinguishable from a new command, so
+    // it applies a second time. That is the boundary the journal's bound draws.
+    let reused = CartCommand(id: first.id, expectedRevision: cart2.revision, kind: first.kind)
+    guard case let .applied(cart3, receipt) = processor.apply(reused, to: cart2) else {
+        Issue.record("expected the reused id to apply once the receipt was evicted")
+        return
+    }
+    #expect(receipt.commandID == first.id)
+    #expect(cart3.quantity(of: indomie) == 2)
+    #expect(cart3.revision == 3)
 }
