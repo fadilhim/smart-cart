@@ -16,6 +16,7 @@ private enum ScanPhase {
 struct HomeScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var connectionManager: CartServer
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
     @State private var scanPhase: ScanPhase = .scanningBarcode
     @StateObject private var cartManager = CartManager()
@@ -151,6 +152,9 @@ struct HomeScreen: View {
         .onAppear {
             DataService.seedDatabase(context: modelContext)
             cartManager.modelContext = modelContext
+            // Every applied cart command publishes to the phone from here on. A cart with no phone
+            // connected publishes nothing.
+            cartManager.snapshotPublisher = connectionManager
             resetHomeSessionIfNeeded()
         }
         .onChange(of: scannedCode) { _, code in

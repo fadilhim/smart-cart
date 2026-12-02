@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import SharedLogic
 
 struct CashierAssignmentView: View {
     @Environment(\.modelContext) private var modelContext
@@ -87,11 +88,23 @@ struct CashierAssignmentView: View {
     }
 
     private func resetCartAndReturnToPairing() {
-        do {
-            let cartDescriptor = FetchDescriptor<GroceryItem>()
-            let cartItems = try modelContext.fetch(cartDescriptor)
-            cartItems.forEach { modelContext.delete($0) }
+        // Cart rows are a projection of the cart, so they are cleared by removing every line through the
+        // cart's writer rather than by deleting rows behind its back. The domain caps a cart at 50 lines, so
+        // this bounded loop is at most 50 commands; each one is written before the next is read.
+        if let service = CartCommandService(context: modelContext) {
+            for line in service.snapshot().cart {
+                service.apply(.remove(
+                    productID: ProductID(line.productID),
+                    quantity: line.quantity,
+                    source: .manualCorrection
+                ))
+            }
+        } else {
+            print("Failed to reset cart: no active cart session")
+        }
 
+        // The shopping list is not part of the cart, so it is still cleared directly.
+        do {
             let shoppingListDescriptor = FetchDescriptor<ShoppingListItem>()
             let shoppingListItems = try modelContext.fetch(shoppingListDescriptor)
             shoppingListItems.forEach { modelContext.delete($0) }

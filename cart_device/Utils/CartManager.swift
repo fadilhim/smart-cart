@@ -8,6 +8,7 @@
 import SwiftUI
 import SwiftData
 import Combine
+import SharedLogic
 
 enum VerifyItemResult {
     case matched(ProductDefinition)
@@ -17,6 +18,9 @@ enum VerifyItemResult {
     case failed(Error)
 }
 
+/// The app-facing cart: it turns a scan, a correction or a removal into one cart command and keeps the
+/// verification bookkeeping the cameras need. It never mutates a cart row itself; `CartCommandService`
+/// is the single writer.
 class CartManager: ObservableObject {
     @Published var expectedItems: [String: Int] = [:]
     @Published var verifiedCart: [String: Int] = [:]
@@ -33,7 +37,14 @@ class CartManager: ObservableObject {
     
     var modelContext: ModelContext?
     
+    /// Where cart snapshots go after each persisted command. `HomeScreen` points this at the phone server;
+    /// until then, and whenever no phone is connected, publishing is a no-op.
+    weak var snapshotPublisher: (any CartSnapshotPublishing)? {
+        didSet { commandService?.publisher = snapshotPublisher }
+    }
+    
     private let aprioriEngine = AprioriEngine()
+    private var commandService: CartCommandService?
     
     func resetSession() {
         expectedItems.removeAll()
@@ -61,6 +72,35 @@ class CartManager: ObservableObject {
         ]
         
         aprioriEngine.train(transactions: historicalTransactions, minSupport: 0.3, minConfidence: 0.5)
+    }
+    
+    // MARK: - Cart mutation
+    
+    /// The one way the cart changes: a single command into the cart's writer.
+    @discardableResult
+    func applyCartCommand(_ kind: CartCommandKind) -> CartMutationResult {
+        guard let service = cartService() else { return .failed(.missingSession) }
+        return service.apply(kind)
+    }
+    
+    /// The cart view's plus button: one more unit of an item the cart already holds.
+    func increaseQuantity(of item: GroceryItem) {
+        guard let barcode = item.barcode else {
+            print("CARTMANAGER WARNING: cart row '\(item.name)' has no barcode, so it cannot be changed.")
+            return
+        }
+        applyCartCommand(.add(productID: ProductID(barcode), quantity: 1, source: .manualCorrection))
+    }
+    
+    /// The cart's writer, created once the view supplies a context. The service refuses to exist without an
+    /// active session, so a cart that is not ready yet retries on the next command.
+    private func cartService() -> CartCommandService? {
+        guard let modelContext else { return nil }
+        if let commandService { return commandService }
+        guard let service = CartCommandService(context: modelContext) else { return nil }
+        service.publisher = snapshotPublisher
+        commandService = service
+        return service
     }
     
     //front cam
@@ -95,50 +135,41 @@ class CartManager: ObservableObject {
         guard let context = modelContext else { return }
         let aiLabel = detectedItemName.lowercased()
         
-        if let expectedCount = expectedItems[aiLabel], expectedCount > 0 {
-            
-            DispatchQueue.main.async {
-                self.expectedItems[aiLabel] = expectedCount - 1
-                self.verifiedCart[aiLabel, default: 0] += 1
-                
-                print("Verified: '\(aiLabel)' entered the cart. Remaining expected: \(self.expectedItems[aiLabel]!)")
-                
-                let productDescriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.aiLabel == aiLabel })
-                do {
-                    if let product = try context.fetch(productDescriptor).first {
-                        let itemName = product.name
-                        let cartItemDescriptor = FetchDescriptor<GroceryItem>(predicate: #Predicate { $0.name == itemName })
-                        
-                        if let existingItem = try context.fetch(cartItemDescriptor).first {
-                            existingItem.quantity += 1
-                        } else {
-                            let newItem = GroceryItem(name: product.name, price: product.price, quantity: 1)
-                            context.insert(newItem)
-                        }
-                        
-                        try context.save()
-                        print("CARTMANAGER SUCCESS: Added verified item '\(product.name)' to cart UI.")
-                    } else {
-                        print("CARTMANAGER WARNING: Verified AI label '\(aiLabel)' has no matching product definition.")
-                    }
-                } catch {
-                    print("CARTMANAGER ERROR: Failed to add verified item to cart UI: \(error)")
-                }
-                
-                if self.expectedItems[aiLabel] == 0 {
-                    self.expectedItems.removeValue(forKey: aiLabel)
-                }
-                
-                self.verificationSuccess = true
-                self.updateRecommendations()
-            }
-            
-        } else {
+        guard let expectedCount = expectedItems[aiLabel], expectedCount > 0 else {
             DispatchQueue.main.async {
                 print("ALERT: Unverified item '\(aiLabel)' entered the cart!")
                 self.alertMessage = "Unverified item detected in cart: \(aiLabel)"
                 self.showTheftAlert = true
             }
+            return
+        }
+        
+        let productDescriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.aiLabel == aiLabel })
+        guard let product = try? context.fetch(productDescriptor).first else {
+            print("CARTMANAGER WARNING: Verified AI label '\(aiLabel)' has no matching product definition.")
+            return
+        }
+        
+        // One unit of the scanned product, through the cart's writer. Nothing is claimed as verified until
+        // the change is on disk, so a failed write leaves the item expected instead of silently missing.
+        let result = applyCartCommand(.add(productID: ProductID(product.barcode), quantity: 1, source: .barcodeScan))
+        guard result.isPersisted else {
+            print("CARTMANAGER ERROR: could not add verified item '\(product.name)' to the cart: \(result)")
+            return
+        }
+        
+        DispatchQueue.main.async {
+            self.expectedItems[aiLabel] = expectedCount - 1
+            self.verifiedCart[aiLabel, default: 0] += 1
+            
+            print("Verified: '\(aiLabel)' entered the cart. Remaining expected: \(self.expectedItems[aiLabel]!)")
+            
+            if self.expectedItems[aiLabel] == 0 {
+                self.expectedItems.removeValue(forKey: aiLabel)
+            }
+            
+            self.verificationSuccess = true
+            self.updateRecommendations()
         }
     }
     
@@ -172,6 +203,8 @@ class CartManager: ObservableObject {
         }
     }
     
+    /// Removes one unit of the scanned product as a manual correction. The scanned product must be the item
+    /// the cashier asked to remove: matched by barcode, or by name for a row written before barcodes.
     func removeScannedItem(barcode: String, expectedItem: GroceryItem) -> VerifyItemResult {
         guard let context = modelContext else {
             return .missingContext
@@ -180,35 +213,42 @@ class CartManager: ObservableObject {
         let productDescriptor = FetchDescriptor<ProductDefinition>(
             predicate: #Predicate { $0.barcode == barcode }
         )
-
+        
+        let scannedProduct: ProductDefinition
         do {
-            guard let scannedProduct = try context.fetch(productDescriptor).first else {
+            guard let found = try context.fetch(productDescriptor).first else {
                 return .notFound(barcode: barcode)
             }
-
-            guard scannedProduct.name == expectedItem.name else {
-                return .notInCart(scannedProduct)
-            }
-
-            let itemName = expectedItem.name
-            let cartItemDescriptor = FetchDescriptor<GroceryItem>(
-                predicate: #Predicate { $0.name == itemName }
-            )
-
-            guard let cartItem = try context.fetch(cartItemDescriptor).first else {
-                return .notInCart(scannedProduct)
-            }
-
-            if cartItem.quantity > 1 {
-                cartItem.quantity -= 1
-            } else {
-                context.delete(cartItem)
-            }
-
-            try context.save()
-            print("CARTMANAGER SUCCESS: Removed verified item '\(scannedProduct.name)' from cart UI.")
-            return .matched(scannedProduct)
+            scannedProduct = found
         } catch {
+            print("CARTMANAGER ERROR: Failed to read the scanned product: \(error)")
+            return .failed(error)
+        }
+
+        let isSameItem = expectedItem.barcode.map { $0 == scannedProduct.barcode } ?? (expectedItem.name == scannedProduct.name)
+        guard isSameItem else {
+            return .notInCart(scannedProduct)
+        }
+
+        let result = applyCartCommand(.remove(
+            productID: ProductID(scannedProduct.barcode),
+            quantity: 1,
+            source: .manualCorrection
+        ))
+        
+        switch result {
+        case .answered(.applied(_, _)), .answered(.duplicate(_, _)):
+            print("CARTMANAGER SUCCESS: Removed verified item '\(scannedProduct.name)' from the cart.")
+            return .matched(scannedProduct)
+        case let .answered(.rejected(rejection, _)):
+            switch rejection {
+            case .wouldGoNegative, .unknownProduct:
+                return .notInCart(scannedProduct)
+            default:
+                print("CARTMANAGER ERROR: cart refused the removal of '\(scannedProduct.name)': \(rejection)")
+                return .failed(rejection)
+            }
+        case let .failed(error):
             print("CARTMANAGER ERROR: Failed to remove scanned item: \(error)")
             return .failed(error)
         }

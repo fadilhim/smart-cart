@@ -227,8 +227,8 @@ final class CartServer: ObservableObject {
         }
         for frame in frames {
             do {
-                // Authenticated and replayed-checked. Shopping-list sync moves to the authenticated
-                // command channel in slice 2; nothing is sent on this stream yet.
+                // Authenticated and replayed-checked. Inbound cart commands move to the authenticated
+                // command channel in slice 2; the cart only publishes snapshots on this stream today.
                 _ = try peer.phoneToCart?.open(frame)
             } catch {
                 fail(peer, code: .unauthorized, message: "stream authentication failed")
@@ -328,6 +328,25 @@ final class CartServer: ObservableObject {
 
     // MARK: - Sending
 
+    /// Publishes the cart to every phone that finished the handshake: the snapshot is sealed with the cart's
+    /// own stream and framed, so a phone learns about a change only over an authenticated, ordered channel.
+    /// With no established peer this is a no-op, which is why callers never check whether one is connected.
+    func sendSnapshot(_ snapshot: CartSnapshot) {
+        guard let plaintext = try? CartMessageFraming.encode(.snapshot(snapshot)) else { return }
+        for peer in peerSessions.values {
+            guard case .established = peer.machine.state, var stream = peer.cartToPhone else { continue }
+            guard let sealed = try? stream.seal(plaintext), let frame = try? CartSealedFraming.encode(sealed) else {
+                // The stream is left untouched, so the counter has not moved and the next send is still ordered.
+                continue
+            }
+            // Write the advanced counter back: the stream is a value type and each send is one nonce.
+            peer.cartToPhone = stream
+            peer.connection.send(content: frame, completion: .contentProcessed { error in
+                if let error { print("Cart snapshot send failed: \(error)") }
+            })
+        }
+    }
+
     private func sendPlain(_ messages: [CartProtocolMessage], to peer: PeerSession) {
         for message in messages {
             guard let frame = try? CartMessageFraming.encode(message) else {
@@ -426,6 +445,8 @@ final class CartServer: ObservableObject {
         startListener()
     }
 }
+
+extension CartServer: CartSnapshotPublishing {}
 
 /// One live connection: its handshake machine, its decoders, the salts, and the derived streams.
 private final class PeerSession {

@@ -16,13 +16,16 @@ enum CartSessionStoreError: Error {
     }
 }
 
-/// Loads and saves cart sessions using a dedicated context.
+/// Loads and saves cart sessions.
+///
+/// It shares the container's main context with `CartCommandService`, because the cart revision is written
+/// there too: two contexts holding the same `CartSession` would let one overwrite the other's revision.
 @MainActor
 final class CartSessionRepository {
     private let context: ModelContext
 
     init(container: ModelContainer) {
-        context = ModelContext(container)
+        context = container.mainContext
     }
 
     func loadOrCreateActiveSession() throws -> CartSession {

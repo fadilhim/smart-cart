@@ -184,7 +184,7 @@ struct CartListView: View {
                                             Text("\(item.quantity)")
                                                 .font(.body.weight(.bold))
                                             
-                                            Button(action: { item.quantity += 1 }) {
+                                            Button(action: { cartManager.increaseQuantity(of: item) }) {
                                                 Image(systemName: "plus")
                                                     .font(.system(size: 16, weight: .bold))
                                                     .foregroundColor(.white) // White plus sign
@@ -489,8 +489,15 @@ private struct RemovalConfirmationPopup: View {
 #Preview {
     //TEMP DATABASE FOR CANVAS
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: GroceryItem.self, ProductDefinition.self, configurations: config)
-    
+    let container = try! ModelContainer(
+        for: GroceryItem.self,
+        ProductDefinition.self,
+        CartSession.self,
+        PersistedCartLine.self,
+        PersistedCommandReceipt.self,
+        configurations: config
+    )
+
     let dummyItem1 = GroceryItem(name: "Indomilk UHT Full Cream 850ml", price: 20000.00)
     let dummyItem2 = GroceryItem(name: "OneMed Duckbill Mask", price: 54300.00, quantity: 2)
     let dummyItem3 = GroceryItem(name: "La Fonte Spaghetti 100gr", price: 20000.00)
