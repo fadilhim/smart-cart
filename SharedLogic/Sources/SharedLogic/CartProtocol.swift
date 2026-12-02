@@ -12,11 +12,19 @@ public enum CartPeerRole: String, Codable, Sendable {
 public struct CartHello: Codable, Equatable, Sendable {
     public let version: Int
     public let role: CartPeerRole
+    public let peerID: UUID
+    public let invitationID: UUID
+    public let sessionID: UUID
+    public let challenge: Data
     public let pairingProof: Data
 
-    public init(version: Int = cartProtocolVersion, role: CartPeerRole, pairingProof: Data) {
+    public init(version: Int = cartProtocolVersion, role: CartPeerRole, peerID: UUID, invitationID: UUID, sessionID: UUID, challenge: Data, pairingProof: Data) {
         self.version = version
         self.role = role
+        self.peerID = peerID
+        self.invitationID = invitationID
+        self.sessionID = sessionID
+        self.challenge = challenge
         self.pairingProof = pairingProof
     }
 
@@ -25,11 +33,22 @@ public struct CartHello: Codable, Equatable, Sendable {
     }
 }
 
+/// A product identifier and quantity in a cart snapshot.
+public struct CartLine: Codable, Equatable, Sendable {
+    public let productID: String
+    public let quantity: Int
+
+    public init(productID: String, quantity: Int) {
+        self.productID = productID
+        self.quantity = quantity
+    }
+}
+
 /// The initial empty cart state for a durable session.
 public struct CartSnapshot: Codable, Equatable, Sendable {
     public let sessionID: UUID
     public let revision: UInt64
-    public let cart: [String]
+    public let cart: [CartLine]
 
     public init(sessionID: UUID, revision: UInt64) {
         self.sessionID = sessionID

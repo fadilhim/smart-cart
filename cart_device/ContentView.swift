@@ -8,16 +8,23 @@
 import SwiftUI
 import SwiftData
 
-import SwiftUI
-import SwiftData
-
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var connectionManager = CartServer()
+    @State private var sessionRepository: CartSessionRepository?
+    @State private var session: CartSession?
+    @State private var sessionError: CartSessionStoreError?
     
     var body: some View {
         Group {
-            if connectionManager.isConnected {
+            if let sessionError {
+                VStack(spacing: 12) {
+                    Text(sessionError.message)
+                    Button("Retry") { loadSession() }
+                }
+            } else if session == nil {
+                Text("Loading cart session…")
+            } else if connectionManager.isConnected {
                 HomeScreen()
                     .environmentObject(connectionManager)
             } else {
@@ -27,6 +34,20 @@ struct ContentView: View {
         }
         .onAppear {
             connectionManager.modelContext = modelContext
+            if session == nil { loadSession() }
+        }
+    }
+
+    private func loadSession() {
+        let repository = sessionRepository ?? CartSessionRepository(container: modelContext.container)
+        sessionRepository = repository
+        do {
+            session = try repository.loadOrCreateActiveSession()
+            sessionError = nil
+        } catch let error as CartSessionStoreError {
+            sessionError = error
+        } catch {
+            sessionError = .readFailed(error)
         }
     }
 }

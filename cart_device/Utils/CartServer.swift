@@ -223,24 +223,4 @@ class CartServer: ObservableObject {
         }
     }
     
-    func clearShoppingList() {
-        print("clearShoppingList() was called!")
-        guard let context = modelContext else {
-            print("No model context available to clear list.")
-            return
-        }
-        
-        do {
-            let descriptor = FetchDescriptor<ShoppingListItem>()
-            let items = try context.fetch(descriptor)
-            
-            for item in items {
-                context.delete(item)
-            }
-            try context.save()
-            print("Shopping list cleared on tablet.")
-        } catch {
-            print("Failed to clear shopping list: \(error)")
-        }
-    }
 }

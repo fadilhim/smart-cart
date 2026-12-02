@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A00000000000000000000001 /* SharedLogic in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000004 /* SharedLogic */; };
+		A00000000000000000000002 /* SharedLogic in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000005 /* SharedLogic */; };
 		03CE85912FFB9F910065C42A /* Asset.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03CE85902FFB9F910065C42A /* Asset.xcassets */; };
 		03CE85922FFB9F910065C42A /* Asset.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03CE85902FFB9F910065C42A /* Asset.xcassets */; };
 		27333CB82FFFD6CB009C74C5 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 27333CB72FFFD6CB009C74C5 /* Localizable.xcstrings */; };
@@ -69,6 +71,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A00000000000000000000001 /* SharedLogic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76,6 +79,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A00000000000000000000002 /* SharedLogic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -136,6 +140,7 @@
 			);
 			name = "CH4-IOT-CART";
 			packageProductDependencies = (
+				A00000000000000000000004 /* SharedLogic */,
 			);
 			productName = "CH4-IOT-CART";
 			productReference = 27B071BB2FF380A300C20248 /* CH4-IOT-CART.app */;
@@ -158,6 +163,7 @@
 			);
 			name = cart_device;
 			packageProductDependencies = (
+				A00000000000000000000005 /* SharedLogic */,
 			);
 			productName = cart_device;
 			productReference = 27B072562FF38D3800C20248 /* cart_device.app */;
@@ -191,6 +197,9 @@
 			);
 			mainGroup = 27B071B22FF380A300C20248;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A00000000000000000000003 /* XCLocalSwiftPackageReference "SharedLogic" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 27B071BC2FF380A300C20248 /* Products */;
 			projectDirPath = "";
@@ -251,6 +260,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A00000000000000000000003 /* XCLocalSwiftPackageReference "SharedLogic" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = SharedLogic;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A00000000000000000000004 /* SharedLogic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00000000000000000000003 /* XCLocalSwiftPackageReference "SharedLogic" */;
+			productName = SharedLogic;
+		};
+		A00000000000000000000005 /* SharedLogic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00000000000000000000003 /* XCLocalSwiftPackageReference "SharedLogic" */;
+			productName = SharedLogic;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		27B071C42FF380A400C20248 /* Debug */ = {

@@ -9,12 +9,13 @@ import Testing
 }
 
 @Test func frameSplitAtEveryByteBoundary() throws {
-    let frame = try CartMessageFraming.encode(.hello(CartHello(role: .phone, pairingProof: Data([1, 2, 3]))))
+    let hello = CartHello(role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data([4]), pairingProof: Data([1, 2, 3]))
+    let frame = try CartMessageFraming.encode(.hello(hello))
     for boundary in 0...frame.count {
         var decoder = CartMessageFrameDecoder()
         let first = try decoder.feed(Data(frame.prefix(boundary)))
         let second = try decoder.feed(Data(frame.dropFirst(boundary)))
-        #expect(first + second == [.hello(CartHello(role: .phone, pairingProof: Data([1, 2, 3])))])
+        #expect(first + second == [.hello(hello)])
     }
 }
 
@@ -38,7 +39,7 @@ func invalidBodyRejected(body: Data) throws {
 }
 
 @Test func unsupportedVersionRejected() throws {
-    let frame = try CartMessageFraming.encode(.hello(CartHello(version: 999, role: .phone, pairingProof: Data())))
+    let frame = try CartMessageFraming.encode(.hello(CartHello(version: 999, role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data(), pairingProof: Data())))
     var decoder = CartMessageFrameDecoder()
     #expect(throws: CartProtocolError.unsupportedVersion(999)) { try decoder.feed(frame) }
 }
