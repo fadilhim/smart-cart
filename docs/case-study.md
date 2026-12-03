@@ -85,7 +85,7 @@ Why: a full UI migration was a larger change than the problem justified, and the
 
 Why: the same cart was previously priced in three places, one of them keyed by product name inside a view and rounded to the nearest thousand. Money is state, and state has one authority on this cart.
 
-What this cost, stated plainly. Real carts now display nearest-rupiah amounts rather than the old nearest-thousand rounding, which is a visible change. The "Buy N more, get X% off" hint in the cart list was removed rather than reimplemented, because its threshold and percent now live only inside the rules. And building the module produced the most repeated defect of the project: every value that stopped being stored also lost its validation until review put it back at the constructor (`Cart` totals, `CartPricing` totals, `PricedLine.total`). Deriving a value is only safe if the invariant moves with it.
+What this cost, stated plainly. Real carts now display nearest-rupiah amounts rather than the old nearest-thousand rounding, which is a visible change. The "Buy N more, get X% off" hint did not survive the move intact: it came back as module output, `promoHints` telling the cart how many more units trigger a rule and what that saves in money, so the view renders a sentence and computes nothing. And building the module produced the most repeated defect of the project: every value that stopped being stored also lost its validation until review put it back at the constructor (`Cart` totals, `CartPricing` totals, `PricedLine.total`). Deriving a value is only safe if the invariant moves with it.
 
 ## What the review loop actually caught
 
@@ -149,13 +149,13 @@ What they do not prove: anything about Network framework, Keychain, SwiftData mi
 8. **Quarantine is not tamper-proof.** A quarantined record is ignored by filename, so renaming one to a canonical pending name would load it again. That is outside the threat model, but the filename is not validated against its payload.
 9. **Existence checks conflate failure with absence.** A metadata lookup that fails after a successful rename is not distinguished from a confirmed not-found, so the narrowest filesystem fault could still allow a replacement.
 10. **Evidence files are bounded best-effort.** Pruning runs at load, not at save, and removal failures are ignored, so the two-file bound can be exceeded.
-11. **A promo hint was removed, not redesigned.** The cart no longer tells a shopper they are one unit short of a discount, because the rule data now lives inside the pricing module. The information is useful and the module already knows it.
+11. **No formatter or linter gate.** The repo has no `.swiftformat` or lint script, and the global `swiftformat` defaults disagree with its whitespace. Style is maintained by hand and review.
 
 ## What I would do next, in order
 
 1. **Run it on two devices** and record the three results above, pass or fail.
 2. **Add a test target for the phone** and the store, with an injectable base directory. Every late finding lived there.
-3. **Restore the promo hint** removed with the pricing change, by exposing which rules are close to triggering rather than by recomputing them in a view.
+3. **Add a formatter and lint gate** (`.swiftformat` plus a script), so style stops being a review topic and dead code shows up automatically.
 4. **Wire one phone affordance** to the command channel, most likely remove-item, so the channel has a user-facing purpose.
 
 ## Reproduce
