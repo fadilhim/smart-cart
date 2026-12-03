@@ -23,8 +23,8 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     private var lastProcessingTime: Date = Date.distantPast
     private var lastDebugLogTime: Date = Date.distantPast
     private let processingInterval: TimeInterval = 0.5
-    /// A capture session takes its input and output once. Starting the camera again after a stop resumes the same
-    /// session instead of stacking a second video output on it, which would process every frame twice.
+    /// A capture session takes its input and output once. Read and written only on `captureQueue`, so a start after
+    /// a stop resumes the same session instead of stacking a second video output on it.
     private var isCameraConfigured = false
     
     private lazy var detectionModel: VNCoreMLModel = {
@@ -40,30 +40,50 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     
     override init() {
         super.init()
-//        setupCamera()
     }
     
-    func startScanning() {
-        setupCamera()
+    /// Every configuration, start and stop runs on this one serial queue. A settle can ask for a stop and a resume
+    /// for a start in the same run loop, and only a serial queue keeps them in the order they were asked for.
+    private let captureQueue = DispatchQueue(label: "com.smartcart.capture")
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.captureSession.startRunning()
-        }
+    func startScanning() {
+        applyRunningState(true)
     }
 
     func stopScanning() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.captureSession.stopRunning()
+        applyRunningState(false)
+    }
+
+    /// Idempotent by design: a scan, a resume and Retry all ask for the same state, so the session is configured
+    /// once and only started or stopped when it is not already where it is wanted.
+    private func applyRunningState(_ running: Bool) {
+        captureQueue.async { [weak self] in
+            guard let self else { return }
+            if running {
+                guard self.configureCamera() else { return }
+            }
+            guard self.captureSession.isRunning != running else { return }
+            if running {
+                self.captureSession.startRunning()
+                print("REAR CAM session started!")
+            } else {
+                self.captureSession.stopRunning()
+                print("REAR CAM session stopped")
+            }
         }
     }
     
-    private func setupCamera() {
+    /// Adds the input and output to the capture session once. Runs on `captureQueue`. Returns false when there is no
+    /// authorized camera, so a start request does nothing instead of reaching a session that cannot run.
+    private func configureCamera() -> Bool {
+        guard !isCameraConfigured else { return true }
+        
         print("REAR CAM Setting up camera...")
         
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         guard status == .authorized else {
             print("REAR CAM Camera not authorized!")
-            return
+            return false
         }
         
         var camera: AVCaptureDevice? = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
@@ -71,16 +91,13 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
         
         guard let cameraDevice = camera else {
             print("REAR CAM No camera available")
-            return
+            return false
         }
         
         guard let input = try? AVCaptureDeviceInput(device: cameraDevice) else {
             print("REAR CAM Cannot create camera input")
-            return
+            return false
         }
-        
-        guard !isCameraConfigured else { return }
-        isCameraConfigured = true
         
         captureSession.beginConfiguration()
         if captureSession.canAddInput(input) { captureSession.addInput(input) }
@@ -92,11 +109,8 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
         if captureSession.canAddOutput(output) { captureSession.addOutput(output) }
         
         captureSession.commitConfiguration()
-        
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.captureSession.startRunning()
-            print("REAR CAM session started!")
-        }
+        isCameraConfigured = true
+        return true
     }
     
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

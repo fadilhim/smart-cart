@@ -7,7 +7,6 @@
 
 import SwiftUI
 import SwiftData
-import AVFoundation
 import SharedLogic
 
 private enum ScanPhase {
@@ -96,9 +95,10 @@ struct HomeScreen: View {
                                 .padding(.horizontal, 24)
                                 .padding(.bottom, 20)
                             
-                            if verification.hasUnsavedRecords {
-                                // Persistent on purpose: it stays until the row is actually in the store.
-                                Text("Verification record not saved")
+                            if let unsavedRecords = verification.unsavedRecordsMessage {
+                                // Persistent on purpose: it stays until the row is actually in the store, and it
+                                // names what is missing rather than promising what did not happen.
+                                Text(unsavedRecords)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(Color.accent)
                                     .multilineTextAlignment(.center)
@@ -470,13 +470,11 @@ struct HomeScreen: View {
         restartRearCamera()
     }
     
-    /// Wires the detector to the coordinator and starts it if it is not already capturing. Called on resume and on
-    /// Retry, so neither can reopen an observation window with no camera feeding it.
+    /// Wires the detector to the coordinator and asks it to run. The detector serialises configuration and the
+    /// running state itself, so asking again is safe and cannot race a stop that was requested first.
     private func restartRearCamera() {
         productDetector.verificationCoordinator = verification
-        if !productDetector.captureSession.isRunning {
-            productDetector.startScanning()
-        }
+        productDetector.startScanning()
     }
     
     private func processScannedBarcode(_ barcode: String) {

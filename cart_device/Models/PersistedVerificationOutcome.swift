@@ -23,6 +23,8 @@ import SharedLogic
 /// reason they gave) is read back as one value.
 @Model
 final class PersistedVerificationOutcome {
+    /// The row's stable identity. `VerificationCoordinator` creates it once per outcome and reuses it on every
+    /// retry, so a write that is attempted twice updates one row instead of leaving two.
     @Attribute(.unique) var id: UUID
     /// The product the attempt was for, as `ProductID.rawValue`.
     var productID: String
@@ -33,8 +35,8 @@ final class PersistedVerificationOutcome {
     /// `VerificationOutcome` encoded with `JSONEncoder`.
     var payload: Data
 
-    init(outcome: VerificationOutcome, recordedAt: Date = Date()) throws {
-        self.id = UUID()
+    init(id: UUID = UUID(), outcome: VerificationOutcome, recordedAt: Date = Date()) throws {
+        self.id = id
         self.productID = outcome.productID.rawValue
         self.kind = outcome.caseName
         self.recordedAt = recordedAt

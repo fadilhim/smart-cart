@@ -44,8 +44,8 @@ struct VerificationSettlement: Equatable, Identifiable {
 /// Every settlement tries to write a `PersistedVerificationOutcome` first, but that write is not a precondition:
 /// a shopper must not be stopped because an audit row could not be written. A failed write waits in
 /// `unsavedOutcomes` and is retried on the next command, when the review panel appears and when the app leaves the
-/// foreground; `hasUnsavedRecords` keeps saying "not saved" until the row exists. Nothing here reports a record
-/// as saved before the store has it.
+/// foreground; `unsavedRecordsMessage` keeps saying what is still missing until the rows exist. Nothing here reports
+/// a record as saved before the store has it.
 @MainActor
 final class VerificationCoordinator: ObservableObject {
     /// The attempt waiting for a human decision. Set for `.flagMismatch` and `.inconclusive`, cleared as soon as
@@ -56,7 +56,10 @@ final class VerificationCoordinator: ObservableObject {
     /// The last settlement, as an event. Screens watch this instead of the outcome value: see `VerificationSettlement`.
     @Published private(set) var lastSettlement: VerificationSettlement?
     /// True while a settled outcome exists only in memory. The screens show it until the row lands.
-    @Published private(set) var hasUnsavedRecords = false
+    /// What the scan column says about provenance that is not in the store, or nil when everything landed. Counts
+    /// what is actually waiting plus what a full queue had to drop, so the line never claims more or less. Published
+    /// as one value because it is the only thing screens read about the queue.
+    @Published private(set) var unsavedRecordsMessage: String?
 
     /// The last settlement's outcome, for reading. Never use it to detect a settlement: it repeats.
     var lastOutcome: VerificationOutcome? { lastSettlement?.outcome }
@@ -76,14 +79,24 @@ final class VerificationCoordinator: ObservableObject {
     private var expiryTimer: Timer?
     /// Outcomes the store refused, oldest first. In memory only: this is the gap between the decision and its row.
     private var unsavedOutcomes: [UnsavedOutcome] = []
+    /// How many outcomes a full queue dropped. Surfaced with the same warning, because a dropped record is a
+    /// missing record and silence about it would be a lie.
+    private var droppedUnsavedRecords = 0
 
-    /// One outcome waiting for its row. `attemptID` and `reason` say which attempt it came from and why it could
-    /// not be written, so a retry and its log lines name the same attempt instead of a bare payload.
+    /// The queue is bounded so a stuck store cannot grow it without limit, and a retry writes at most one batch,
+    /// so a backlog cannot hold up the cart screen.
+    private static let unsavedCapacity = 200
+    private static let flushBatch = 20
+
+    /// One outcome waiting for its row. `persistenceID` is created once, here, so every retry addresses the same
+    /// row; `attemptID` and `reason` say which attempt it came from and why it could not be written.
     private struct UnsavedOutcome: Identifiable {
-        let id = UUID()
+        let persistenceID: UUID
         let attemptID: UUID
         let outcome: VerificationOutcome
         let reason: String
+
+        var id: UUID { persistenceID }
     }
 
     init(cartManager: CartManager) {
@@ -228,7 +241,7 @@ final class VerificationCoordinator: ObservableObject {
     private func route(_ outcome: VerificationOutcome, attemptID: UUID, publishing: Bool = true) {
         // Earlier failures get their retry here, because a settlement is the next command. The new outcome is then
         // attempted before anything acts on it, but the cart does not wait for it: a store failure only moves the
-        // outcome into the queue and raises `hasUnsavedRecords`.
+        // outcome into the queue and raises `unsavedRecordsMessage`.
         flushUnsavedOutcomes()
         record(outcome, attemptID: attemptID)
         if publishing { lastSettlement = VerificationSettlement(outcome) }
@@ -294,20 +307,46 @@ final class VerificationCoordinator: ObservableObject {
     // MARK: - Provenance
 
     /// Tries to write one outcome and queues it when the store refuses. Nothing blocks on this: the cart still
-    /// changes when the machine or the operator says it should, and `hasUnsavedRecords` says the row is missing.
+    /// changes when the machine or the operator says it should, and `unsavedRecordsMessage` says the row is missing.
     private func record(_ outcome: VerificationOutcome, attemptID: UUID) {
-        if let failure = write(outcome, attemptID: attemptID) {
-            unsavedOutcomes.append(UnsavedOutcome(attemptID: attemptID, outcome: outcome, reason: failure))
+        let persistenceID = UUID()
+        if let failure = write(outcome, persistenceID: persistenceID, attemptID: attemptID) {
+            unsavedOutcomes.append(UnsavedOutcome(
+                persistenceID: persistenceID,
+                attemptID: attemptID,
+                outcome: outcome,
+                reason: failure
+            ))
+            if unsavedOutcomes.count > Self.unsavedCapacity {
+                // The newest decision is the one an operator is most likely to need, so the oldest goes and the
+                // drop is counted out loud.
+                unsavedOutcomes.removeFirst(unsavedOutcomes.count - Self.unsavedCapacity)
+                droppedUnsavedRecords += 1
+            }
         }
-        hasUnsavedRecords = !unsavedOutcomes.isEmpty
+        publishUnsavedState()
     }
 
-    /// Writes a row for one outcome. Returns why it could not be written, or nil once the store has the row.
-    private func write(_ outcome: VerificationOutcome, attemptID: UUID) -> String? {
+    /// Writes a row for one outcome, idempotently: the row is looked up by its stable id first, and a failed insert
+    /// is removed again so it can never ride along on somebody else's save of the shared context.
+    ///
+    /// Returns why the row could not be written, or nil once the store has it.
+    private func write(_ outcome: VerificationOutcome, persistenceID: UUID, attemptID: UUID) -> String? {
         guard let modelContext = cartManager.modelContext else { return "the cart has no model context yet" }
         do {
-            modelContext.insert(try PersistedVerificationOutcome(outcome: outcome))
-            try modelContext.save()
+            let existing = FetchDescriptor<PersistedVerificationOutcome>(
+                predicate: #Predicate { $0.id == persistenceID }
+            )
+            guard try modelContext.fetch(existing).isEmpty else { return nil }
+
+            let row = try PersistedVerificationOutcome(id: persistenceID, outcome: outcome)
+            modelContext.insert(row)
+            do {
+                try modelContext.save()
+            } catch {
+                modelContext.delete(row)
+                throw error
+            }
             return nil
         } catch {
             print("VERIFICATION WARNING: outcome '\(outcome.caseName)' for attempt \(attemptID) not recorded: \(error)")
@@ -315,20 +354,41 @@ final class VerificationCoordinator: ObservableObject {
         }
     }
 
-    /// Retries every outcome the store refused, keeping the ones that fail again. Called on the next command, when
-    /// the review panel appears and when the app goes to the background: the queue only lives in memory, so those
-    /// are the moments it can still be written.
+    /// Retries a bounded batch of the outcomes the store refused, keeping the ones that fail again. Failures move
+    /// to the back so one stubborn row cannot starve the rest; the store order comes from `recordedAt`.
+    ///
+    /// Called on the next command, when the review panel appears and when the app goes to the background: the
+    /// queue only lives in memory, so those are the moments it can still be written.
     func flushUnsavedOutcomes() {
         guard !unsavedOutcomes.isEmpty else { return }
-        let waiting = unsavedOutcomes
-        unsavedOutcomes = []
-        for entry in waiting {
-            if let failure = write(entry.outcome, attemptID: entry.attemptID) {
+        let batch = unsavedOutcomes.prefix(Self.flushBatch)
+        let remainder = unsavedOutcomes.dropFirst(batch.count)
+        var failed: [UnsavedOutcome] = []
+        for entry in batch {
+            if let failure = write(entry.outcome, persistenceID: entry.persistenceID, attemptID: entry.attemptID) {
                 print("VERIFICATION WARNING: retry failed for '\(entry.outcome.caseName)': \(failure) (first: \(entry.reason))")
-                unsavedOutcomes.append(entry)
+                failed.append(entry)
             }
         }
-        hasUnsavedRecords = !unsavedOutcomes.isEmpty
+        unsavedOutcomes = Array(remainder) + failed
+        publishUnsavedState()
+    }
+
+    private func publishUnsavedState() {
+        let waiting = unsavedOutcomes.count
+        let dropped = droppedUnsavedRecords
+        if waiting == 0 && dropped == 0 {
+            unsavedRecordsMessage = nil
+            return
+        }
+        var parts: [String] = []
+        if waiting > 0 {
+            parts.append("\(waiting) verification record\(waiting == 1 ? "" : "s") not saved")
+        }
+        if dropped > 0 {
+            parts.append("\(dropped) dropped")
+        }
+        unsavedRecordsMessage = parts.joined(separator: ", ")
     }
 
     // MARK: - Wording
