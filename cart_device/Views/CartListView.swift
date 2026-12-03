@@ -17,57 +17,52 @@ struct CartListView: View {
     @State private var removalMessage = "Please scan the item barcode to confirm removal"
     @State private var isRemovalComplete = false
     
-    private var originalTotal: Double {
-        items.reduce(0) { total, item in
-            total + item.price * Double(item.quantity)
-        }
+    /// The cart's own price for one row, read from the cart's one calculation. Nil when the row is not in the
+    /// pricing: the cart could not be priced, or the row left the cart after the calculation.
+    private func pricedLine(for item: GroceryItem) -> PricedLine? {
+        guard let barcode = item.barcode else { return nil }
+        return cartManager.pricing?.lines.first { $0.productID.rawValue == barcode }
     }
     
-    private var discountedTotal: Double {
-        items.reduce(0) { total, item in
-            total + finalPrice(for: item)
-        }
-    }
-    
+    /// The share of the cart's subtotal its promotions took off, for the one line under the total.
     private var savedPercentage: Int {
-        guard originalTotal > 0 else { return 0 }
-        return Int(((originalTotal - discountedTotal) / originalTotal * 100).rounded())
+        guard let pricing = cartManager.pricing, pricing.subtotal.amount > 0 else { return 0 }
+        return Int((Double(pricing.discount.amount) / Double(pricing.subtotal.amount) * 100).rounded())
     }
     
-    private func promoRequiredQuantity(for item: GroceryItem) -> Int? {
-        if item.name == "OneMed Duckbill Mask" { return 2 }
-        if item.name == "Indomie Goreng Ori" { return 5 }
-        return nil
+    /// The amounts one line carries: what it costs at catalog prices, what it earned off and what it costs. All
+    /// three come from `CartPricing`, so the row never adds up or discounts a line itself.
+    @ViewBuilder
+    private func lineAmounts(for line: PricedLine) -> some View {
+        if line.discount.amount > 0 {
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(formattedRupiah(line.subtotal))
+                        .font(.body)
+                        .foregroundColor(.gray)
+                        .strikethrough(true, color: .gray)
+                    
+                    Text("- \(formattedRupiah(line.discount))")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color.accent.opacity(0.18))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                
+                Text(formattedRupiah(line.total))
+                    .font(.body.weight(.medium))
+                    .foregroundColor(.text)
+            }
+        } else {
+            Text(formattedRupiah(line.total))
+                .font(.body.weight(.medium))
+                .foregroundColor(.text)
+        }
     }
     
-    private func promoDiscountPercent(for item: GroceryItem) -> Int? {
-        if item.name == "OneMed Duckbill Mask" { return 5 }
-        if item.name == "Indomie Goreng Ori" { return 17 }
-        return nil
-    }
-    
-    private func isPromotionalItem(_ item: GroceryItem) -> Bool {
-        promoRequiredQuantity(for: item) != nil && promoDiscountPercent(for: item) != nil
-    }
-    
-    private func isDiscountApplied(for item: GroceryItem) -> Bool {
-        guard let requiredQuantity = promoRequiredQuantity(for: item) else { return false }
-        return item.quantity >= requiredQuantity
-    }
-    
-    private func remainingQuantityForDiscount(for item: GroceryItem) -> Int {
-        guard let requiredQuantity = promoRequiredQuantity(for: item) else { return 0 }
-        return max(requiredQuantity - item.quantity, 0)
-    }
-    
-    private func finalPrice(for item: GroceryItem) -> Double {
-        let originalPrice = item.price * Double(item.quantity)
-        guard isDiscountApplied(for: item), let discountPercent = promoDiscountPercent(for: item) else { return originalPrice }
-        let multiplier = 1 - (Double(discountPercent) / 100)
-        return (originalPrice * multiplier / 1000).rounded() * 1000
-    }
-    
-    private func formattedRupiah(_ amount: Double) -> String {
+    private func formattedRupiah(_ amount: Money) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.groupingSeparator = "."
@@ -75,8 +70,7 @@ struct CartListView: View {
         formatter.minimumFractionDigits = 2
         formatter.maximumFractionDigits = 2
         
-        let number = NSNumber(value: amount)
-        return "Rp \(formatter.string(from: number) ?? "0,00")"
+        return "Rp \(formatter.string(from: NSNumber(value: amount.amount)) ?? "0,00")"
     }
     
     var body: some View {
@@ -146,11 +140,7 @@ struct CartListView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(items) { item in
-                            let isPromotional = isPromotionalItem(item)
-                            let discountIsApplied = isDiscountApplied(for: item)
-                            let shouldShowDiscountBanner = isPromotional && !discountIsApplied
                             let isSuggestedProduct = item.name == "La Fonte Spaghetti 100gr"
-                            let hasPromotion = shouldShowDiscountBanner || isSuggestedProduct
                             
                             VStack(spacing: 0) {
                                 HStack {
@@ -204,54 +194,22 @@ struct CartListView: View {
                                     
                                     Spacer()
                                     
-                                    // Formatted Price
-                                    if discountIsApplied {
-                                        VStack(alignment: .trailing, spacing: 4) {
-                                            HStack(spacing: 6) {
-                                                Text(formattedRupiah(item.price * Double(item.quantity)))
-                                                    .font(.body)
-                                                    .foregroundColor(.gray)
-                                                    .strikethrough(true, color: .gray)
-                                                
-                                                Text("\(promoDiscountPercent(for: item) ?? 0)%")
-                                                    .font(.caption.weight(.bold))
-                                                    .foregroundColor(.accent)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 3)
-                                                    .background(Color.accent.opacity(0.18))
-                                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                                            }
-                                            
-                                            Text(formattedRupiah(finalPrice(for: item)))
-                                                .font(.body.weight(.medium))
-                                                .foregroundColor(.text)
-                                        }
-                                        .padding(.trailing, 12)
-                                    } else {
-                                        Text(formattedRupiah(item.price * Double(item.quantity)))
-                                            .font(.body.weight(.medium))
-                                            .foregroundColor(.text)
+                                    // What the cart says this line costs. A row the pricing does not cover shows
+                                    // no amount: the total it belongs to is missing too, and the bar under the list
+                                    // says why.
+                                    if let line = pricedLine(for: item) {
+                                        lineAmounts(for: line)
                                             .padding(.trailing, 12)
                                     }
                                 }
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 0)
                                 .background(
-                                    RoundedRectangle(cornerRadius: hasPromotion ? 12 : 0)
+                                    RoundedRectangle(cornerRadius: isSuggestedProduct ? 12 : 0)
                                         .fill(Color.white)
                                 )
                                 
-                                if shouldShowDiscountBanner {
-                                    Text("Buy \(remainingQuantityForDiscount(for: item)) more, get \(promoDiscountPercent(for: item) ?? 0)% off")
-                                        .font(.body.weight(.bold))
-                                        .foregroundColor(.white)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 20)
-                                        .padding(.top, 14)
-                                        .padding(.bottom, 10)
-                                        .background(Color.accent)
-                                        .padding(.top, -6)
-                                } else if isSuggestedProduct {
+                                if isSuggestedProduct {
                                     HStack(alignment: .center) {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text("You Might Also Need")
@@ -282,10 +240,10 @@ struct CartListView: View {
                                     .padding(.top, -6)
                                 }
                             }
-                            .background(hasPromotion ? Color.accent : Color.white)
+                            .background(isSuggestedProduct ? Color.accent : Color.white)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .overlay {
-                                if hasPromotion {
+                                if isSuggestedProduct {
                                     RoundedRectangle(cornerRadius: 12)
                                         .stroke(Color.accent, lineWidth: 1.5)
                                 }
@@ -308,14 +266,29 @@ struct CartListView: View {
                             .font(.body.weight(.bold))
                             .foregroundColor(.text)
                         
-                        Text(formattedRupiah(discountedTotal))
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundColor(.primaryGreen)
-                        
-                        if savedPercentage > 0 {
-                            Text("Saved \(savedPercentage)%")
-                                .font(.body)
-                                .foregroundColor(.accent)
+                        if let pricing = cartManager.pricing {
+                            Text(formattedRupiah(pricing.total))
+                                .font(.largeTitle.weight(.bold))
+                                .foregroundColor(.primaryGreen)
+                            
+                            if savedPercentage > 0 {
+                                Text("Saved \(savedPercentage)%")
+                                    .font(.body)
+                                    .foregroundColor(.accent)
+                            }
+                        } else {
+                            // A cart that could not be priced says so where its total belongs, rather than showing a
+                            // sum the cart itself never computed.
+                            Text("Total unavailable")
+                                .font(.title2.weight(.bold))
+                                .foregroundColor(.secondaryText)
+                            
+                            if let failure = cartManager.pricingFailure {
+                                Text(failure)
+                                    .font(.caption)
+                                    .foregroundColor(.gray)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     

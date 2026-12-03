@@ -384,22 +384,37 @@ struct HomeScreen: View {
             
             Spacer()
             
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .lastTextBaseline) {
-                    Text("Subtotal")
+            VStack(alignment: .leading, spacing: 6) {
+                if let pricing = cartManager.pricing {
+                    cartSummaryRow("Subtotal", formattedRupiah(pricing.subtotal))
+                    
+                    if pricing.discount.amount > 0 {
+                        cartSummaryRow("Discount", "- \(formattedRupiah(pricing.discount))")
+                    }
+                    
+                    HStack(alignment: .lastTextBaseline) {
+                        Text("Total")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(Color.text)
+                        
+                        Spacer()
+                        
+                        Text(formattedRupiah(pricing.total))
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(Color.primaryGreen)
+                    }
+                    .padding(.top, 4)
+                } else {
+                    // A cart that could not be priced says so here rather than being totalled by this panel, which
+                    // would disagree with the cart list about what the shopper owes.
+                    Text("Total unavailable")
                         .font(.body.weight(.bold))
                         .foregroundStyle(Color.text)
                     
-                    Spacer()
-                    
-                    Text(formattedRupiah(cartSubtotal))
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(Color.primaryGreen)
+                    Text(cartManager.pricingFailure ?? "The cart could not be priced.")
+                        .font(.caption)
+                        .foregroundStyle(Color.gray)
                 }
-                
-                Text("Promotions apply at checkout")
-                    .font(.caption)
-                    .foregroundStyle(Color.gray)
             }
             .padding(.vertical, 24)
         }
@@ -456,20 +471,26 @@ struct HomeScreen: View {
         return labels.joined(separator: ", ")
     }
     
-    /// The cart's undiscounted sum. The panel says `Subtotal` and names where promotions apply, because
-    /// `CartListView` shows a promotion-adjusted total and this figure must not pass for it.
-    private var cartSubtotal: Double {
-        cartItems.reduce(0) { $0 + $1.price * Double($1.quantity) }
+    /// One line of the review panel's cart summary. Every figure is the cart's own pricing, so the panel cannot
+    /// disagree with the cart list about what the shopper owes.
+    private func cartSummaryRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+        }
+        .font(.body)
+        .foregroundStyle(Color.text)
     }
     
-    private func formattedRupiah(_ amount: Double) -> String {
+    private func formattedRupiah(_ amount: Money) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.groupingSeparator = "."
         formatter.decimalSeparator = ","
         formatter.minimumFractionDigits = 2
         formatter.maximumFractionDigits = 2
-        return "Rp \(formatter.string(from: NSNumber(value: amount)) ?? "0,00")"
+        return "Rp \(formatter.string(from: NSNumber(value: amount.amount)) ?? "0,00")"
     }
     
     private func resetHomeSessionIfNeeded() {
