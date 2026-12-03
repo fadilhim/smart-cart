@@ -280,11 +280,26 @@ final class CartCommandService {
                     cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) },
                     pricing: pricing
                 ),
+                promoHints: promoHints(of: cart, catalog: catalog, policy: policy),
                 pricingFailure: nil
             )
         case .failure(let failure):
             return unpricedSnapshot(of: cart, reason: failure.message)
         }
+    }
+
+    /// The promotions the cart is one step from, largest saving first, or none when the cart cannot be projected.
+    ///
+    /// Hints are advice on top of the totals, so a cart that priced but whose projected quantity does not fit in
+    /// `Int` shows no hint instead of failing the snapshot it already has. Called only where the cart priced, so the
+    /// catalog and policy are known to be readable.
+    private func promoHints(
+        of cart: Cart,
+        catalog: Catalog,
+        policy: Result<PricingPolicy, CartCommandServiceError>
+    ) -> [PromoHint] {
+        guard let policy = try? policy.get() else { return [] }
+        return (try? SharedLogic.promoHints(for: cart, catalog: catalog, policy: policy)) ?? []
     }
 
     /// The cart as told to the phone, without pricing, and the reason there is none.
@@ -295,6 +310,7 @@ final class CartCommandService {
                 revision: cart.revision,
                 cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) }
             ),
+            promoHints: [],
             pricingFailure: reason
         )
     }
@@ -694,6 +710,9 @@ extension CartCommandService {
     /// the phone is only ever sent the snapshot.
     struct SnapshotOutcome {
         let snapshot: CartSnapshot
+        /// Promotions the cart is one step short of, largest saving first. Advice for the cart's own screens, so it
+        /// stays off the wire: the phone is sent the snapshot alone.
+        let promoHints: [PromoHint]
         /// Why `snapshot.pricing` is nil for a cart that holds lines, or nil when the cart priced.
         let pricingFailure: String?
     }
