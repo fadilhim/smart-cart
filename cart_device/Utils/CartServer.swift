@@ -28,6 +28,9 @@ final class CartServer: ObservableObject {
     var modelContext: ModelContext?
     /// Where the cart's current state comes from when a phone establishes. `HomeScreen` points this at the cart.
     weak var snapshotSource: (any CartSnapshotSource)?
+    /// Where a phone's commands are applied. `ContentView` points this at the cart's single writer; with nothing
+    /// attached a command is answered as unavailable instead of being dropped.
+    weak var commandHandler: (any CartCommandHandling)?
 
     /// The cart's stable identity. It doubles as the Bonjour name suffix, so the phone learns it from the QR.
     private let cartPeerID: UUID
@@ -260,15 +263,42 @@ final class CartServer: ObservableObject {
             return
         }
         for frame in frames {
+            let plaintext: Data
             do {
-                // Authenticated and replayed-checked. Inbound cart commands move to the authenticated
-                // command channel in slice 2; the cart only publishes snapshots on this stream today.
-                _ = try peer.phoneToCart?.open(frame)
+                // Authenticated and replay-checked. Every frame the phone sends after the handshake holds exactly
+                // one sealed message, and the cart is the only one that ever writes the cart.
+                guard let opened = try peer.phoneToCart?.open(frame) else {
+                    fail(peer, code: .unauthorized, message: "stream authentication failed")
+                    return
+                }
+                plaintext = opened
             } catch {
                 fail(peer, code: .unauthorized, message: "stream authentication failed")
                 return
             }
+            let messages: [CartProtocolMessage]
+            do {
+                messages = try peer.commandDecoder.feed(plaintext)
+            } catch {
+                fail(peer, code: .malformed, message: "unreadable command")
+                return
+            }
+            for message in messages {
+                // Commands are the only thing a phone says on this stream. Anything else asks for nothing: the cart
+                // publishes snapshots unprompted, so an unexpected message is ignored rather than answered.
+                guard case .command(let command) = message else { continue }
+                answer(command, to: peer)
+            }
         }
+    }
+
+    /// Applies one phone command through the cart's single writer and answers it on the sealed stream. A command that
+    /// arrives before the writer is attached is answered as unavailable rather than dropped, so the phone learns that
+    /// nothing happened instead of waiting for a result that will never come.
+    private func answer(_ command: CartCommand, to peer: PeerSession) {
+        let result = commandHandler?.applyPhoneCommand(command)
+            ?? CartCommandResultMessage(commandID: command.id, outcome: .unavailable, snapshot: nil)
+        sendSealed(.commandResult(result), to: peer)
     }
 
     /// Phone frames are keyed by the phone's salt, cart frames by the cart's: each direction has
@@ -383,16 +413,20 @@ final class CartServer: ObservableObject {
     }
 
     private func sendSnapshot(_ snapshot: CartSnapshot, to peer: PeerSession) {
+        sendSealed(.snapshot(snapshot), to: peer)
+    }
+
+    /// Seals one message with the cart's own stream and frames it, so the phone reads it only over an authenticated,
+    /// ordered channel. A failure leaves the stream untouched, so its counter has not moved and the next send is still
+    /// ordered.
+    private func sendSealed(_ message: CartProtocolMessage, to peer: PeerSession) {
         guard case .established = peer.machine.state, var stream = peer.cartToPhone else { return }
-        guard let plaintext = try? CartMessageFraming.encode(.snapshot(snapshot)) else { return }
-        guard let sealed = try? stream.seal(plaintext), let frame = try? CartSealedFraming.encode(sealed) else {
-            // The stream is left untouched, so the counter has not moved and the next send is still ordered.
-            return
-        }
+        guard let plaintext = try? CartMessageFraming.encode(message) else { return }
+        guard let sealed = try? stream.seal(plaintext), let frame = try? CartSealedFraming.encode(sealed) else { return }
         // Write the advanced counter back: the stream is a value type and each send is one nonce.
         peer.cartToPhone = stream
         peer.connection.send(content: frame, completion: .contentProcessed { error in
-            if let error { print("Cart snapshot send failed: \(error)") }
+            if let error { print("Cart sealed send failed: \(error)") }
         })
     }
 
@@ -528,12 +562,15 @@ private final class PeerSession {
     /// Cancels the connection if the handshake does not finish in time; cleared once it does.
     var deadline: DispatchWorkItem?
     var messageDecoder = CartMessageFrameDecoder()
+    /// Splits the plaintext of the phone's sealed frames. Separate from `messageDecoder`, so a handshake fragment the
+    /// phone abandoned can never be spliced onto a command.
+    var commandDecoder = CartMessageFrameDecoder()
     var sealedDecoder = CartSealedFrameDecoder()
     var challenge: CartChallenge?
     var hello: CartHello?
     /// The secret the accepted hello was signed with, kept so stream derivation never re-resolves it.
     var secret: Data?
-    /// Reads phone frames. The cart's outbound stream is derived alongside it, ready for slice 2.
+    /// Reads the phone's sealed frames, then the length-prefixed messages inside them: today that is commands only.
     var phoneToCart: CartAuthenticatedStream?
     var cartToPhone: CartAuthenticatedStream?
 

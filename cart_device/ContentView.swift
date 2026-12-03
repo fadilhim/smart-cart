@@ -70,6 +70,7 @@ struct ContentView: View {
             cartManager.modelContext = modelContext
             cartManager.snapshotPublisher = connectionManager
             connectionManager.snapshotSource = cartManager
+            connectionManager.commandHandler = cartManager
             connectionManager.attach(session: loaded, repository: repository)
             sessionError = nil
         } catch let error as CartSessionStoreError {

@@ -169,3 +169,13 @@ class CartManager: ObservableObject {
 }
 
 extension CartManager: CartSnapshotSource {}
+
+/// The phone's way into the cart: one command in, one answer out, and never a cart the cart cannot vouch for.
+extension CartManager: CartCommandHandling {
+    func applyPhoneCommand(_ command: CartCommand) -> CartCommandResultMessage {
+        guard let service = cartService() else {
+            return CartCommandResultMessage(commandID: command.id, outcome: .unavailable, snapshot: nil)
+        }
+        return service.applyPhoneCommand(command)
+    }
+}

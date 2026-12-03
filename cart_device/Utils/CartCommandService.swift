@@ -70,6 +70,15 @@ extension CartMutationResult {
     }
 }
 
+/// What the cart needs from its single writer when a phone sends a command: apply it and answer with the message
+/// the phone expects. `CartManager` is the real one; the server never applies commands itself.
+@MainActor
+protocol CartCommandHandling: AnyObject {
+    /// Applies one phone command, keeping the id and `expectedRevision` it carried, and answers with the outcome
+    /// and the cart as it stands afterwards.
+    func applyPhoneCommand(_ command: CartCommand) -> CartCommandResultMessage
+}
+
 /// What the cart publishes a snapshot to after every applied command. `CartServer` is the real one; the
 /// service only needs the one method, which keeps it free of the transport.
 @MainActor
@@ -134,13 +143,38 @@ final class CartCommandService {
 
     // MARK: - Commands
 
-    /// Applies one cart command.
+    /// Applies one change the cart asked for itself: a fresh command id and the authoritative cart's revision, so
+    /// a change the cart starts can never be stale.
     ///
     /// `.answered(.applied)` means the lines, the revision and the receipt are saved. `.answered(.rejected)`
     /// and `.answered(.duplicate)` mean nothing was written. `.failed` means nothing was written *and* the
     /// cart could not be read or saved; the stored cart still reads as it did before the command.
     @discardableResult
     func apply(_ kind: CartCommandKind) -> CartMutationResult {
+        apply(kind, as: nil)
+    }
+
+    /// Applies a command that arrived from the phone, keeping the id and the `expectedRevision` it carried: a
+    /// command the cart already journalled is answered with its original receipt instead of applying twice.
+    @discardableResult
+    func apply(_ command: CartCommand) -> CartMutationResult {
+        apply(command.kind, as: command)
+    }
+
+    /// Applies one phone command and answers with the wire message the phone expects. A cart the cart cannot read or
+    /// write answers `.unavailable` instead of a made-up snapshot, because the phone is better off keeping what it
+    /// has shown than showing a cart the cart does not have.
+    func applyPhoneCommand(_ command: CartCommand) -> CartCommandResultMessage {
+        guard case .answered(let result) = apply(command), let snapshot = try? snapshot() else {
+            return CartCommandResultMessage(commandID: command.id, outcome: .unavailable, snapshot: nil)
+        }
+        return CartCommandResultMessage(commandID: command.id, result: result, snapshot: snapshot)
+    }
+
+    /// The one place a command is judged and, when it applies, written. `command` is the caller's command when the
+    /// caller brought one, and nil when the cart builds its own from the cart it just loaded.
+    @discardableResult
+    private func apply(_ kind: CartCommandKind, as command: CartCommand?) -> CartMutationResult {
         do {
             try prepare()
         } catch let error as CartCommandServiceError {
@@ -159,8 +193,8 @@ final class CartCommandService {
         }
 
         var processor = CartCommandProcessor(catalog: loaded.catalog, journal: loaded.journal)
-        let command = CartCommand(expectedRevision: loaded.cart.revision, kind: kind)
-        let result = processor.apply(command, to: loaded.cart)
+        let appliedCommand = command ?? CartCommand(expectedRevision: loaded.cart.revision, kind: kind)
+        let result = processor.apply(appliedCommand, to: loaded.cart)
 
         guard case let .applied(cart, receipt) = result else {
             // Refusals and retries write nothing: the stored cart already is what the caller must see.
