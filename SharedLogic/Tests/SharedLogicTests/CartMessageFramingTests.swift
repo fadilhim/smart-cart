@@ -61,8 +61,7 @@ func unsupportedVersionRejected(version: Int) throws {
             quantity: 3,
             unitPrice: Money(amount: 8_000),
             subtotal: Money(amount: 24_000),
-            discount: Money(amount: 2_400),
-            total: Money(amount: 21_600)
+            discount: Money(amount: 2_400)
         )
     ])
     let snapshot = CartSnapshot(

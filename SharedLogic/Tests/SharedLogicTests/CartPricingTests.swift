@@ -126,6 +126,26 @@ private func makePolicy(_ rules: [PricingRule]) throws -> PricingPolicy {
     #expect(pricing.total == Money(amount: pricing.subtotal.amount - pricing.discount.amount))
 }
 
+@Test func lineTotalIsDerivedAndAStatedOneThatDisagreesIsRefused() throws {
+    // A line reports its own total as `subtotal - discount`, so a row and the summary cannot disagree about what it
+    // costs. A stored line that states a different total is refused rather than trusted.
+    let line = PricedLine(
+        productID: apple,
+        quantity: 1,
+        unitPrice: Money(amount: 100),
+        subtotal: Money(amount: 100),
+        discount: Money(amount: 10)
+    )
+    #expect(line.total == Money(amount: 90))
+
+    let inconsistent = Data("""
+    {"productID":"8997030380016","quantity":1,"unitPrice":100,"subtotal":100,"discount":10,"total":1}
+    """.utf8)
+    #expect(throws: PricingError.lineTotalMismatch) {
+        _ = try JSONDecoder().decode(PricedLine.self, from: inconsistent)
+    }
+}
+
 @Test func productMissingFromTheCatalogIsRejected() throws {
     let cart = try makeCart([(productID: missing, quantity: 1)])
     #expect(throws: PricingError.unknownProduct) {

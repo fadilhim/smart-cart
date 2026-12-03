@@ -22,6 +22,9 @@ public enum PricingError: Error, Equatable, Sendable {
     case invalidPolicy
     /// A discount is larger than the amount it discounts, which would leave a negative total.
     case discountExceedsSubtotal
+    /// A decoded `PricedLine` states a total that is not its `subtotal - discount`. The total is derived, so a
+    /// stored line that disagrees with its own amounts fails to load instead of being shown.
+    case lineTotalMismatch
 }
 
 // MARK: - Rules
@@ -89,23 +92,60 @@ public struct PricedLine: Codable, Equatable, Sendable {
     public let subtotal: Money
     /// What the best matching rule took off this line, never more than `subtotal`.
     public let discount: Money
-    /// `subtotal - discount`.
-    public let total: Money
+    /// `subtotal - discount`, derived rather than accepted, so a line cannot be built holding a total that disagrees
+    /// with the two amounts it carries. `CartPricing` is where the bounds are enforced: it refuses a line whose
+    /// discount is negative or larger than its subtotal.
+    public var total: Money {
+        Money(amount: subtotal.amount - discount.amount)
+    }
 
     public init(
         productID: ProductID,
         quantity: Int,
         unitPrice: Money,
         subtotal: Money,
-        discount: Money,
-        total: Money
+        discount: Money
     ) {
         self.productID = productID
         self.quantity = quantity
         self.unitPrice = unitPrice
         self.subtotal = subtotal
         self.discount = discount
-        self.total = total
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case productID, quantity, unitPrice, subtotal, discount, total
+    }
+
+    /// The amounts are encoded as held, `total` included, so the wire carries the line the cart priced. A decoded
+    /// line is checked against itself: a payload whose discount is negative or larger than its subtotal, or whose
+    /// stated total is not `subtotal - discount`, fails to load rather than being displayed as it claims to be.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let subtotal = try container.decode(Money.self, forKey: .subtotal)
+        let discount = try container.decode(Money.self, forKey: .discount)
+        let statedTotal = try container.decode(Money.self, forKey: .total)
+        guard discount.amount >= 0, discount.amount <= subtotal.amount else {
+            throw PricingError.discountExceedsSubtotal
+        }
+        guard statedTotal.amount == subtotal.amount - discount.amount else {
+            throw PricingError.lineTotalMismatch
+        }
+        self.productID = try container.decode(ProductID.self, forKey: .productID)
+        self.quantity = try container.decode(Int.self, forKey: .quantity)
+        self.unitPrice = try container.decode(Money.self, forKey: .unitPrice)
+        self.subtotal = subtotal
+        self.discount = discount
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(productID, forKey: .productID)
+        try container.encode(quantity, forKey: .quantity)
+        try container.encode(unitPrice, forKey: .unitPrice)
+        try container.encode(subtotal, forKey: .subtotal)
+        try container.encode(discount, forKey: .discount)
+        try container.encode(total, forKey: .total)
     }
 }
 
@@ -179,8 +219,7 @@ public func price(_ cart: Cart, catalog: Catalog, policy: PricingPolicy) throws 
                 quantity: line.quantity,
                 unitPrice: product.unitPrice,
                 subtotal: subtotal,
-                discount: discount,
-                total: try difference(subtotal, discount)
+                discount: discount
             )
         )
     }
@@ -246,13 +285,6 @@ private func checked(_ body: () throws -> Money) throws -> Money {
 
 private func sum(_ lhs: Money, _ rhs: Money) throws -> Money {
     try checked { try lhs.adding(rhs) }
-}
-
-/// `lhs - rhs`, overflow-checked. `Money` offers no subtraction, so this is the one arithmetic step added here.
-private func difference(_ lhs: Money, _ rhs: Money) throws -> Money {
-    let (value, overflowed) = lhs.amount.subtractingReportingOverflow(rhs.amount)
-    guard !overflowed else { throw PricingError.arithmeticOverflow }
-    return Money(amount: value)
 }
 
 // MARK: - Rule bounds

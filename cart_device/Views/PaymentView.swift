@@ -31,13 +31,13 @@ struct PaymentView: View {
     }
 
     /// The three figures the summary shows. A real cart that could not be priced has none and says why; the sample
-    /// preview has no cart, so its rows are summed at their listed prices.
+    /// preview has no cart, so its rows are summed at the prices they were written with.
     private var amounts: PaymentAmounts? {
         if let pricing {
             return PaymentAmounts(subtotal: pricing.subtotal, discount: pricing.discount, total: pricing.total)
         }
         guard isSamplePreview else { return nil }
-        let subtotal = Money(amount: items.reduce(0) { $0 + $1.subtotal.amount })
+        let subtotal = Money(amount: items.compactMap(\.listedSubtotal).reduce(0) { $0 + $1.amount })
         return PaymentAmounts(subtotal: subtotal, discount: .zero, total: subtotal)
     }
 
@@ -172,12 +172,26 @@ private struct PaymentItemRow: View {
                     }
                 }
 
-                Text(rupiahWithDecimals(line?.total ?? item.subtotal))
-                    .font(.system(size: 21, weight: .regular))
-                    .foregroundStyle(Color.text)
+                rowAmount
             }
         }
         .padding(.vertical, 26)
+    }
+
+    /// What this row costs: the cart's own priced total, or a sample row's listed price, or nothing at all when the
+    /// cart could not price it. A real row never falls back to a figure this screen made up, so it cannot contradict
+    /// the summary above it.
+    @ViewBuilder
+    private var rowAmount: some View {
+        if let amount = line?.total ?? item.listedSubtotal {
+            Text(rupiahWithDecimals(amount))
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(Color.text)
+        } else {
+            Text("Unavailable")
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(Color.text)
+        }
     }
 }
 
@@ -295,11 +309,14 @@ private struct OrderSummaryCard: View {
 
 private struct PaymentItem: Identifiable {
     let id: String
+    /// The cart row this item shows. Nil for a sample row, which is in no cart.
     let barcode: String?
     let name: String
     let shortName: String
     let quantity: Int
-    let unitPrice: Money
+    /// The price this row was written with. Set only for sample rows: a real row's amounts come from the cart's
+    /// pricing, and its stored price column is a `Double` this screen must not turn into money.
+    let listedUnitPrice: Money?
     let thumbnailStyle: ProductThumbnailStyle
 
     init(item: GroceryItem) {
@@ -308,34 +325,33 @@ private struct PaymentItem: Identifiable {
         name = item.name
         shortName = Self.shortName(for: item.name)
         quantity = item.quantity
-        // Prices are whole rupiah everywhere else in the cart, so the row's stored price becomes one here.
-        unitPrice = Money(amount: item.price.isFinite ? Int(item.price.rounded()) : 0)
+        listedUnitPrice = nil
         thumbnailStyle = Self.thumbnailStyle(for: item.name)
     }
 
-    init(id: String = UUID().uuidString, barcode: String? = nil, name: String, shortName: String, quantity: Int, unitPrice: Money, thumbnailStyle: ProductThumbnailStyle) {
+    init(id: String = UUID().uuidString, name: String, shortName: String, quantity: Int, listedUnitPrice: Money, thumbnailStyle: ProductThumbnailStyle) {
         self.id = id
-        self.barcode = barcode
+        self.barcode = nil
         self.name = name
         self.shortName = shortName
         self.quantity = quantity
-        self.unitPrice = unitPrice
+        self.listedUnitPrice = listedUnitPrice
         self.thumbnailStyle = thumbnailStyle
     }
 
-    /// What the row costs at its listed price. The cart's own pricing replaces this wherever it exists: a promotion
-    /// is the cart's business, not a screen's.
-    var subtotal: Money {
-        (try? unitPrice.multiplied(by: quantity)) ?? unitPrice
+    /// What a sample row costs at its listed price. Nil for a real row, whose only amounts are the cart's.
+    var listedSubtotal: Money? {
+        guard let listedUnitPrice else { return nil }
+        return (try? listedUnitPrice.multiplied(by: quantity)) ?? listedUnitPrice
     }
 
     static let sampleItems = [
-        PaymentItem(name: "Indomilk UHT Full Cream 850ml", shortName: "Milk", quantity: 1, unitPrice: Money(amount: 20_000), thumbnailStyle: .milk),
-        PaymentItem(name: "OneMed Duckbill Mask", shortName: "Mask", quantity: 2, unitPrice: Money(amount: 54_300), thumbnailStyle: .mask),
-        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: Money(amount: 110_000), thumbnailStyle: .petFood),
-        PaymentItem(name: "La Fonte Spaghetti 100gr", shortName: "Pasta", quantity: 1, unitPrice: Money(amount: 20_000), thumbnailStyle: .pasta),
-        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: Money(amount: 110_000), thumbnailStyle: .petFood),
-        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: Money(amount: 110_000), thumbnailStyle: .petFood)
+        PaymentItem(name: "Indomilk UHT Full Cream 850ml", shortName: "Milk", quantity: 1, listedUnitPrice: Money(amount: 20_000), thumbnailStyle: .milk),
+        PaymentItem(name: "OneMed Duckbill Mask", shortName: "Mask", quantity: 2, listedUnitPrice: Money(amount: 54_300), thumbnailStyle: .mask),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, listedUnitPrice: Money(amount: 110_000), thumbnailStyle: .petFood),
+        PaymentItem(name: "La Fonte Spaghetti 100gr", shortName: "Pasta", quantity: 1, listedUnitPrice: Money(amount: 20_000), thumbnailStyle: .pasta),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, listedUnitPrice: Money(amount: 110_000), thumbnailStyle: .petFood),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, listedUnitPrice: Money(amount: 110_000), thumbnailStyle: .petFood)
     ]
 
     private static func shortName(for name: String) -> String {

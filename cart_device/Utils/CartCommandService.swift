@@ -332,6 +332,8 @@ final class CartCommandService {
             return "A promotion discounts more than its item costs, so the total is unavailable."
         case .invalidPolicy:
             return "The cart's promotions are not valid, so the total is unavailable."
+        case .lineTotalMismatch:
+            return "A cart line's stored total does not match its amounts, so the total is unavailable."
         }
     }
 
