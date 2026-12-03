@@ -37,7 +37,7 @@ struct CartListView: View {
     private var promoHintText: String? {
         guard cartManager.pricing != nil, let hint = cartManager.promoHints.first else { return nil }
         guard let item = items.first(where: { $0.barcode == hint.productID.rawValue }) else { return nil }
-        return "\(hint.additionalUnitsRequired) more \(item.name) saves \(formattedRupiah(hint.projectedDiscount))"
+        return "Add \(hint.additionalUnitsRequired) more \(item.name) to save \(formattedRupiah(hint.projectedDiscount))"
     }
     
     /// The amounts one line carries: what it costs at catalog prices, what it earned off and what it costs. All
