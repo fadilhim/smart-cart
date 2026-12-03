@@ -24,8 +24,6 @@ struct HomeScreen: View {
     @EnvironmentObject private var verification: VerificationCoordinator
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
-    /// The product the current scan matched, so the review panel can name it.
-    @State private var scannedProduct: ProductDefinition?
     @State private var scanMessage = "Scan the item barcode"
     @State private var didResetHomeSession = false
     
@@ -188,7 +186,6 @@ struct HomeScreen: View {
                 // Settled and off the screen: the barcode scanner comes back for the next item.
                 productDetector.stopScanning()
                 scannedCode = ""
-                scannedProduct = nil
                 scanPhase = .scanningBarcode
                 scanMessage = verification.statusMessage
             case .flagMismatch, .inconclusive:
@@ -295,8 +292,8 @@ struct HomeScreen: View {
                 .foregroundStyle(Color.text)
                 .padding(.top, 6)
             
-            if let scannedProduct {
-                Text("Scanned: \(scannedProduct.name)")
+            if let name = productName(for: attempt.productID) {
+                Text("Scanned: \(name)")
                     .font(.body)
                     .foregroundStyle(Color.text)
                     .padding(.top, 4)
@@ -304,7 +301,7 @@ struct HomeScreen: View {
             
             Text(reviewEvidence(for: attempt))
                 .font(.subheadline)
-                .foregroundStyle(Color.secondaryText)
+                .foregroundStyle(Color.gray)
                 .padding(.top, 10)
             
             Button {
@@ -335,7 +332,7 @@ struct HomeScreen: View {
                     verification.cancel(reason: "cancelled at review")
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.secondaryText)
+                .foregroundStyle(Color.gray)
             }
             .font(.body.weight(.medium))
             .padding(.top, 14)
@@ -366,6 +363,14 @@ struct HomeScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(fill, in: Capsule())
+    }
+    
+    /// The catalog name of the item under review, read from the scan that opened the attempt rather than from
+    /// screen state, so the panel still names it when the screen is rebuilt (a reconnect, for example).
+    private func productName(for productID: ProductID) -> String? {
+        let barcode = productID.rawValue
+        let descriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.barcode == barcode })
+        return try? modelContext.fetch(descriptor).first?.name
     }
     
     /// What the machine read that needs a human. Timeouts and thin evidence share one wording because both mean
@@ -425,7 +430,6 @@ struct HomeScreen: View {
     private func processScannedBarcode(_ barcode: String) {
         switch cartManager.registerScan(barcode: barcode) {
         case .success(let product):
-            scannedProduct = product
             scanMessage = "Now place \(product.name) in the cart"
             scanPhase = .validatingItem
 
