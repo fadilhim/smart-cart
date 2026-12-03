@@ -1,6 +1,9 @@
 import Foundation
 
 /// The supported version of the cart handshake protocol.
+///
+/// Encoding is not byte-stable: `JSONEncoder` escapes `/` and does not promise key order, so the same
+/// logical message can produce different bytes. Compare decoded values, never encoded bytes.
 public let cartProtocolVersion = 1
 
 /// A peer's role in the cart connection.

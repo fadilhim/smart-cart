@@ -165,6 +165,9 @@ final class CartCommandService {
     /// write answers `.unavailable` instead of a made-up snapshot, because the phone is better off keeping what it
     /// has shown than showing a cart the cart does not have.
     func applyPhoneCommand(_ command: CartCommand) -> CartCommandResultMessage {
+        // A remote command is a phone request whatever its payload claims: trusting the sender's source
+        // would let the phone record a cart change as camera-verified in the provenance table.
+        let command = command.markedAsPhoneRequest()
         guard case .answered(let result) = apply(command), let snapshot = try? snapshot() else {
             return CartCommandResultMessage(commandID: command.id, outcome: .unavailable, snapshot: nil)
         }
@@ -523,5 +526,20 @@ final class CartCommandService {
         for row in rows where !projectedRowIDs.contains(row.id) {
             context.delete(row)
         }
+    }
+}
+
+private extension CartCommand {
+    /// The wire cannot be trusted about where a command came from. Marking remote commands keeps the
+    /// provenance table honest: a phone request is never credited to the camera.
+    func markedAsPhoneRequest() -> CartCommand {
+        let marked: CartCommandKind
+        switch kind {
+        case let .add(productID, quantity, _):
+            marked = .add(productID: productID, quantity: quantity, source: .phoneRequest)
+        case let .remove(productID, quantity, _):
+            marked = .remove(productID: productID, quantity: quantity, source: .phoneRequest)
+        }
+        return CartCommand(id: id, expectedRevision: expectedRevision, kind: marked)
     }
 }

@@ -36,6 +36,9 @@ public struct CartConnectionMachine {
     public var revision: UInt64
     private var challenge: CartChallenge?
     private var pendingHello: CartHello?
+    /// Blocks a second hello on this connection. It is not the single-use guarantee: that lives in
+    /// `PairingInvitationStore.consume`, which the cart calls before acking. A new connection with the
+    /// same invitation reaches confirmation again here, and only the store refuses it.
     private var invitationSpent = false
     private var revoked = false
 
