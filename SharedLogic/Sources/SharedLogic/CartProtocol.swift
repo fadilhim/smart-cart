@@ -96,6 +96,102 @@ public struct CartSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// The wire form of `CartCommandRejection`. A stale command's current revision is not repeated here: the snapshot
+/// in the same `CartCommandResultMessage` is the cart's revision, which is what a retry has to expect.
+public enum CartCommandRejectionReason: String, Codable, Equatable, Sendable, CaseIterable {
+    case unknownProduct
+    case quantityOutOfRange
+    case quantityExceedsLimit
+    case wouldGoNegative
+    case staleRevision
+    case duplicateIDWithDifferentContent
+    case cartFull
+    case arithmeticOverflow
+
+    /// Names the reason a domain rejection gave. `staleRevision`'s current revision travels in the snapshot instead.
+    public init(_ rejection: CartCommandRejection) {
+        switch rejection {
+        case .unknownProduct: self = .unknownProduct
+        case .quantityOutOfRange: self = .quantityOutOfRange
+        case .quantityExceedsLimit: self = .quantityExceedsLimit
+        case .wouldGoNegative: self = .wouldGoNegative
+        case .staleRevision: self = .staleRevision
+        case .duplicateIDWithDifferentContent: self = .duplicateIDWithDifferentContent
+        case .cartFull: self = .cartFull
+        case .arithmeticOverflow: self = .arithmeticOverflow
+        }
+    }
+}
+
+/// The cart's answer to one phone command. This is the wire form of `CartCommandResult`: the domain result keeps the
+/// cart and the receipt, while the phone needs the outcome, the reason it was refused and a cart to resync from.
+public struct CartCommandResultMessage: Codable, Equatable, Sendable {
+    /// What became of the command. `applied` and `duplicate` both mean the cart holds the change exactly once, so
+    /// the phone treats them the same way; `rejected` is the cart's refusal, answered with the reason.
+    public enum Outcome: Codable, Equatable, Sendable {
+        case applied
+        case duplicate
+        case rejected(CartCommandRejectionReason)
+        /// The cart could not read or write its own cart, so it cannot say what became of the command. The phone
+        /// shows this and keeps the command id: a retry is answered by the cart's journal like any other.
+        case unavailable
+
+        private enum CodingKeys: String, CodingKey { case kind, reason }
+        private enum Kind: String, Codable { case applied, duplicate, rejected, unavailable }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            switch try container.decode(Kind.self, forKey: .kind) {
+            case .applied: self = .applied
+            case .duplicate: self = .duplicate
+            case .unavailable: self = .unavailable
+            case .rejected: self = .rejected(try container.decode(CartCommandRejectionReason.self, forKey: .reason))
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .applied: try container.encode(Kind.applied, forKey: .kind)
+            case .duplicate: try container.encode(Kind.duplicate, forKey: .kind)
+            case .unavailable: try container.encode(Kind.unavailable, forKey: .kind)
+            case .rejected(let reason):
+                try container.encode(Kind.rejected, forKey: .kind)
+                try container.encode(reason, forKey: .reason)
+            }
+        }
+    }
+
+    public let commandID: UUID
+    public let outcome: Outcome
+    /// The cart as the cart vouches for it after the attempt, which is what the phone resyncs from. Nil only with
+    /// `.unavailable`, where the cart cannot vouch for anything: the phone then keeps the cart it was showing
+    /// rather than one the cart does not have.
+    public let snapshot: CartSnapshot?
+
+    public init(commandID: UUID, outcome: Outcome, snapshot: CartSnapshot?) {
+        self.commandID = commandID
+        self.outcome = outcome
+        self.snapshot = snapshot
+    }
+}
+
+extension CartCommandResultMessage {
+    /// Builds the answer for a domain result. `.applied` and `.duplicate` both answer success with the authoritative
+    /// snapshot, so a retrying caller treats them the same way; a rejection answers its reason with that same
+    /// snapshot, so the phone can resync from a cart it evidently had the wrong picture of.
+    public init(commandID: UUID, result: CartCommandResult, snapshot: CartSnapshot) {
+        switch result {
+        case .applied:
+            self.init(commandID: commandID, outcome: .applied, snapshot: snapshot)
+        case .duplicate:
+            self.init(commandID: commandID, outcome: .duplicate, snapshot: snapshot)
+        case .rejected(let rejection, _):
+            self.init(commandID: commandID, outcome: .rejected(CartCommandRejectionReason(rejection)), snapshot: snapshot)
+        }
+    }
+}
+
 /// An error reported by the remote peer.
 public struct CartRemoteError: Codable, Equatable, Sendable {
     public enum Code: String, Codable, Sendable {
@@ -116,11 +212,16 @@ public enum CartProtocolMessage: Codable, Equatable, Sendable {
     case hello(CartHello)
     case helloAck(CartHelloAck)
     case snapshot(CartSnapshot)
+    /// A phone's request to change the cart. It carries the sender's `expectedRevision` and never cart state: the
+    /// cart is the only writer, so a phone asks for changes and the cart decides them.
+    case command(CartCommand)
+    /// The cart's answer to one command, the only way a phone learns whether its command took.
+    case commandResult(CartCommandResultMessage)
     case error(CartRemoteError)
     case ping
 
     private enum CodingKeys: String, CodingKey { case kind, payload }
-    private enum Kind: String, Codable { case challenge, hello, helloAck, snapshot, error, ping }
+    private enum Kind: String, Codable { case challenge, hello, helloAck, snapshot, command, commandResult, error, ping }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -137,6 +238,8 @@ public enum CartProtocolMessage: Codable, Equatable, Sendable {
             self = .hello(hello)
         case .helloAck: self = .helloAck(try container.decode(CartHelloAck.self, forKey: .payload))
         case .snapshot: self = .snapshot(try container.decode(CartSnapshot.self, forKey: .payload))
+        case .command: self = .command(try container.decode(CartCommand.self, forKey: .payload))
+        case .commandResult: self = .commandResult(try container.decode(CartCommandResultMessage.self, forKey: .payload))
         case .error: self = .error(try container.decode(CartRemoteError.self, forKey: .payload))
         case .ping: self = .ping
         }
@@ -156,6 +259,12 @@ public enum CartProtocolMessage: Codable, Equatable, Sendable {
             try container.encode(value, forKey: .payload)
         case .snapshot(let value):
             try container.encode(Kind.snapshot, forKey: .kind)
+            try container.encode(value, forKey: .payload)
+        case .command(let value):
+            try container.encode(Kind.command, forKey: .kind)
+            try container.encode(value, forKey: .payload)
+        case .commandResult(let value):
+            try container.encode(Kind.commandResult, forKey: .kind)
             try container.encode(value, forKey: .payload)
         case .error(let value):
             try container.encode(Kind.error, forKey: .kind)

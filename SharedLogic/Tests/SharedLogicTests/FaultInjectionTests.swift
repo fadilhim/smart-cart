@@ -411,9 +411,9 @@ private struct SealedChannel {
         try seal(bytes: try CartMessageFraming.encode(message))
     }
 
-    /// Cart commands are not a `CartProtocolMessage` today, so a command's sealed plaintext is its JSON.
+    /// Cart commands and their results are ordinary protocol messages, so the sealed plaintext is the framed message.
     mutating func seal(_ command: CartCommand) throws -> Data {
-        try seal(bytes: try JSONEncoder().encode(command))
+        try seal(.command(command))
     }
 
     @discardableResult
@@ -424,11 +424,28 @@ private struct SealedChannel {
 
 private enum CommandChannelError: Error {
     case emptyDelivery
+    case wrongMessage
 }
 
-/// Decodes the plaintexts a channel authenticated as cart commands, in order.
+/// Decodes the plaintexts a channel authenticated as protocol messages, in order.
+private func messages(in plaintexts: [Data]) throws -> [CartProtocolMessage] {
+    try plaintexts.map { try CartMessageFraming.decode($0) }
+}
+
+/// The commands among those messages: the only thing the phone is allowed to send on the sealed channel.
 private func commands(in plaintexts: [Data]) throws -> [CartCommand] {
-    try plaintexts.map { try JSONDecoder().decode(CartCommand.self, from: $0) }
+    try messages(in: plaintexts).compactMap { message in
+        if case .command(let command) = message { command } else { nil }
+    }
+}
+
+/// The cart side of the wire: the snapshot it publishes after an attempt, built the way `CartCommandService` builds it.
+private func snapshot(of cart: Cart, sessionID: UUID = Fixture.sessionID) -> CartSnapshot {
+    CartSnapshot(
+        sessionID: sessionID,
+        revision: cart.revision,
+        cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) }
+    )
 }
 
 /// Applies one command the cart's way: the current cart in, the result and the cart after it out.
@@ -758,4 +775,58 @@ func fiftyCommandsInOneSessionKeepEveryInvariant() throws {
     // The total is whole rupiah and computed without overflow, so it matches an independent sum.
     let expected = (0..<50).reduce(0) { total, index in total + (1_000 + index * 250) * (index + 1) }
     #expect(try cart.total(in: catalog) == Money(amount: expected))
+}
+
+/// The cart's answer as the phone reads it: framed, sealed with the cart's stream, then opened and decoded.
+private func phoneReceivesResult(_ result: CartCommandResultMessage, over channel: inout SealedChannel) throws -> CartCommandResultMessage {
+    let frame = try channel.seal(.commandResult(result))
+    let opened = channel.deliver(frame)
+    guard let first = try messages(in: opened).first, case .commandResult(let decoded) = first else {
+        throw CommandChannelError.wrongMessage
+    }
+    return decoded
+}
+
+@Test
+func lostCommandResultThenRetryOnAFreshConnectionAnswersDuplicateWithTheOriginalReceipt() throws {
+    var processor = CartCommandProcessor(catalog: try Fixture.catalog())
+    var cart = try Cart()
+    let command = CartCommand(id: Fixture.commandID(3), expectedRevision: 0, kind: .add(productID: Fixture.productID(3), quantity: 2, source: .phoneRequest))
+
+    // First connection: the phone sends the command, the cart applies it and seals the answer, and the answer never
+    // reaches the phone.
+    var up = try SealedChannel(salt: Data(repeating: 0xD1, count: 32), direction: .phoneToCart)
+    var down = try SealedChannel(salt: Data(repeating: 0xD2, count: 32), direction: .cartToPhone)
+    let first = try send(command, over: &up, cart: &cart, processor: &processor)
+    guard case let .applied(appliedCart, receipt) = first else {
+        Issue.record("expected the command to apply, got \(first)")
+        return
+    }
+    let lost = try down.seal(.commandResult(CartCommandResultMessage(commandID: command.id, result: first, snapshot: snapshot(of: appliedCart))))
+    #expect(!lost.isEmpty)
+    #expect(down.inbox.plaintexts.isEmpty, "the result was lost, so the phone never authenticated it")
+
+    // The phone still holds revision 0: the snapshot that proves the change never arrived. A result lost on a sealed
+    // stream also kills that stream, because the receiver's counter is now behind, so the retry happens on a new
+    // connection with fresh salts, exactly as a reconnect does.
+    var reconnectedUp = try SealedChannel(salt: Data(repeating: 0xD3, count: 32), direction: .phoneToCart)
+    var reconnectedDown = try SealedChannel(salt: Data(repeating: 0xD4, count: 32), direction: .cartToPhone)
+    let retried = try send(command, over: &reconnectedUp, cart: &cart, processor: &processor)
+    guard case let .duplicate(currentCart, duplicateReceipt) = retried else {
+        Issue.record("expected the retry to be answered as a duplicate, got \(retried)")
+        return
+    }
+    let duplicateAnswer = try phoneReceivesResult(
+        CartCommandResultMessage(commandID: command.id, result: retried, snapshot: snapshot(of: currentCart)),
+        over: &reconnectedDown
+    )
+
+    // The phone is told the change is in the cart exactly once, and the snapshot it resyncs from is the cart after it.
+    #expect(duplicateAnswer.outcome == .duplicate)
+    #expect(duplicateAnswer.snapshot == snapshot(of: currentCart))
+    #expect(duplicateAnswer.snapshot?.revision == 1)
+    #expect(duplicateReceipt == receipt)
+    #expect(cart.quantity(of: Fixture.productID(3)) == 2, "a retried command must not apply twice")
+    #expect(cart.revision == 1)
+    #expect(processor.journal.count == 1)
 }

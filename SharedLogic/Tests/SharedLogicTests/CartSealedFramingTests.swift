@@ -29,6 +29,23 @@ import Testing
     #expect(opened == sealed)
 }
 
+@Test func sealedFrameCarriesACommandToTheCart() throws {
+    let secret = Data(repeating: 4, count: 32)
+    let salt = Data(repeating: 6, count: 32)
+    let command = CartCommand(expectedRevision: 12, kind: .remove(productID: ProductID("899"), quantity: 1, source: .phoneRequest))
+
+    // What the phone puts on the wire: the message framed, then sealed with the phone's stream, then length-prefixed.
+    var phone = try CartAuthenticatedStream(invitationSecret: secret, connectionSalt: salt, direction: .phoneToCart)
+    let wire = try CartSealedFraming.encode(try phone.seal(try CartMessageFraming.encode(.command(command))))
+
+    // What the cart does with it: split the outer frame, authenticate, then read the message inside.
+    var cart = try CartAuthenticatedStream(invitationSecret: secret, connectionSalt: salt, direction: .phoneToCart)
+    var sealedFrames = CartSealedFrameDecoder()
+    let sealed = try #require(try sealedFrames.feed(wire).first)
+    var messages = CartMessageFrameDecoder()
+    #expect(try messages.feed(try cart.open(sealed)) == [.command(command)])
+}
+
 @Test func emptySealedFrameRejected() throws {
     var decoder = CartSealedFrameDecoder()
     #expect(throws: CartProtocolError.malformedMessage) { try decoder.feed(Data([0, 0, 0, 0])) }

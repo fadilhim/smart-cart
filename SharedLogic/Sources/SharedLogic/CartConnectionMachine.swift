@@ -69,7 +69,8 @@ public struct CartConnectionMachine {
         case .hello(let value): return try accept(value, now: now)
         case .helloAck(let value): return try accept(value)
         case .error(let remote): throw fail(remote.code == .expired ? .expired : .unauthorized)
-        case .snapshot, .ping: throw fail(.unexpectedMessage)
+        // Commands and results belong to the sealed channel, never to the handshake.
+        case .snapshot, .command, .commandResult, .ping: throw fail(.unexpectedMessage)
         }
     }
 

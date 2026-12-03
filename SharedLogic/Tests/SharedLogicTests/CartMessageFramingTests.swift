@@ -59,6 +59,65 @@ func invalidBodyRejected(body: Data) throws {
     #expect(throws: CartProtocolError.unsupportedMessage("unknown")) { try decoder.feed(frame) }
 }
 
+@Test func commandRoundTrip() throws {
+    let command = CartCommand(id: UUID(), expectedRevision: 7, kind: .add(productID: ProductID("899"), quantity: 2, source: .phoneRequest))
+    let frame = try CartMessageFraming.encode(.command(command))
+    #expect(try CartMessageFraming.decode(frame) == .command(command))
+    var decoder = CartMessageFrameDecoder()
+    #expect(try decoder.feed(frame) == [.command(command)])
+}
+
+@Test func commandResultRoundTripCoversEveryOutcome() throws {
+    let snapshot = CartSnapshot(sessionID: UUID(), revision: 4, cart: [CartSnapshotLine(productID: "899", quantity: 2)])
+    let outcomes: [CartCommandResultMessage.Outcome] = [.applied, .duplicate, .unavailable]
+        + CartCommandRejectionReason.allCases.map { CartCommandResultMessage.Outcome.rejected($0) }
+    for outcome in outcomes {
+        // `.unavailable` is the one outcome the cart cannot pair with a cart it vouches for.
+        let message = CartCommandResultMessage(commandID: UUID(), outcome: outcome, snapshot: outcome == .unavailable ? nil : snapshot)
+        let frame = try CartMessageFraming.encode(.commandResult(message))
+        #expect(try CartMessageFraming.decode(frame) == .commandResult(message), "\(outcome) must survive a frame")
+    }
+}
+
+@Test func unknownKindStaysRejectedWithTheCommandChannelInPlace() throws {
+    let body = Data("{\"kind\":\"commandResultV2\",\"payload\":{}}".utf8)
+    var frame = Data([0, 0, 0, UInt8(body.count)])
+    frame.append(body)
+    var decoder = CartMessageFrameDecoder()
+    #expect(throws: CartProtocolError.unsupportedMessage("commandResultV2")) { try decoder.feed(frame) }
+}
+
+@Test func domainResultMapsToTheWireAnswer() throws {
+    let catalog = try Catalog(products: [CatalogProduct(productID: ProductID("899"), displayName: "Milk", unitPrice: Money(amount: 5_000))])
+    var processor = CartCommandProcessor(catalog: catalog)
+    var cart = try Cart()
+    let snapshot = CartSnapshot(sessionID: UUID(), revision: 0)
+
+    let rejected = CartCommandResultMessage(
+        commandID: UUID(),
+        result: CartCommandProcessor.evaluate(
+            CartCommand(expectedRevision: 4, kind: .add(productID: ProductID("899"), quantity: 1, source: .phoneRequest)),
+            cart: cart,
+            catalog: catalog,
+            journal: CartCommandJournal()
+        ),
+        snapshot: snapshot
+    )
+    // A stale command carries no revision of its own on the wire: the snapshot is the revision a retry must expect.
+    #expect(rejected.outcome == .rejected(.staleRevision))
+    #expect(rejected.snapshot == snapshot)
+
+    let command = CartCommand(id: UUID(), expectedRevision: 0, kind: .add(productID: ProductID("899"), quantity: 1, source: .phoneRequest))
+    let applied = processor.apply(command, to: cart)
+    if case let .applied(next, _) = applied { cart = next }
+    let appliedAnswer = CartCommandResultMessage(commandID: command.id, result: applied, snapshot: snapshot)
+    #expect(appliedAnswer.outcome == .applied)
+
+    // The same command again is a duplicate: the phone treats it as success, so it maps to `.duplicate`.
+    let duplicated = CartCommandResultMessage(commandID: command.id, result: processor.apply(command, to: cart), snapshot: snapshot)
+    #expect(duplicated.outcome == .duplicate)
+}
+
 @Test func outerFrameDecoderKeepsAPartialFrameAndSplitsAckFromSnapshot() throws {
     let ack = CartHelloAck(sessionID: UUID(), revision: 1, cartProof: Data([1, 2, 3]))
     let snapshot = CartSnapshot(sessionID: UUID(), revision: 1, cart: [CartSnapshotLine(productID: "899", quantity: 2)])
