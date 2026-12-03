@@ -32,9 +32,12 @@ final class CompanionClient: ObservableObject {
     /// What the phone is still waiting on for this cart, so a screen can show progress and so a second command is
     /// refused rather than queued behind it. Cleared once the cart settles the command.
     @Published private(set) var commandProgress: CartCommandProgress?
-    /// A shopper-facing warning that the phone lost the record of what it last sent this cart, so the cart may hold a
-    /// change the phone cannot name or retry. Scoped to the connected cart and never a lockout.
+    /// A shopper-facing warning that the phone cannot vouch for what it last sent this cart. Scoped to the connected
+    /// cart and never a lockout.
     @Published private(set) var commandWarning: String?
+    /// Changes sent to an earlier session of the connected cart. This session cannot retry them, so only a shopper can
+    /// retire them, and retiring forfeits same-id recovery for them.
+    @Published private(set) var obsoleteCommandIDs: [UUID] = []
 
     var browser: NWBrowser?
     var connection: NWConnection?
@@ -69,6 +72,9 @@ final class CompanionClient: ObservableObject {
     /// cart. Both only decide whether `commandWarning` is shown; neither refuses a command.
     private var unreadableSentCommandCarts: Set<UUID> = []
     private var hasUnscopedUnreadableSentCommand = false
+    /// True when the store could not be read when the phone launched, so its contents are unknown rather than empty. The
+    /// next send re-reads before transmitting anything.
+    private var sentCommandStoreUnread = false
     /// The credential this attempt wrote, and what it replaced, kept until the attempt settles so a
     /// rollback is all or nothing. Also records whether the hello went out, because a hello that may
     /// have reached the cart means the cart may have committed.
@@ -95,18 +101,44 @@ final class CompanionClient: ObservableObject {
     /// Nothing can deliver the result an open command was waiting for, so it is restored as unresolved even when the
     /// stored record still says it was awaiting one: the cart may or may not hold the change, and only a retry says
     /// which. A record the phone cannot read leaves a warning for its cart instead of a lockout.
+    ///
+    /// A store that cannot be read at all is not an empty store: `sentCommandStoreUnread` keeps the phone from
+    /// transmitting anything it could overwrite a real record with, and the next send re-reads first.
     private func restoreSentCommands() {
         let loaded = SentCommandStore.load()
-        pendingCommands = loaded.records.mapValues { stored in
+        guard !loaded.isUnavailable else {
+            sentCommandStoreUnread = true
+            return
+        }
+        sentCommandStoreUnread = false
+        pendingCommands = Self.normalised(loaded.records)
+        unreadableSentCommandCarts = loaded.unreadableCarts
+        hasUnscopedUnreadableSentCommand = loaded.hasUnreadableFileWithoutCart
+    }
+
+    /// Records read from disk with `awaitingResult` turned into `unresolved`: the result they were waiting for cannot
+    /// arrive on a connection that is gone. The rewrite is a convenience, because `load` maps them the same way anyway.
+    private static func normalised(_ records: [SentCommand.Key: SentCommand]) -> [SentCommand.Key: SentCommand] {
+        records.mapValues { stored in
             guard stored.state == .awaitingResult else { return stored }
             var record = stored
             record.state = .unresolved
-            // The record is already on disk, so a failed rewrite changes nothing: `load` maps it back to unresolved.
             try? SentCommandStore.save(record)
             return record
         }
-        unreadableSentCommandCarts = loaded.unreadableCarts
-        hasUnscopedUnreadableSentCommand = loaded.hasUnreadableFileWithoutCart
+    }
+
+    /// Reads the store again when the launch read failed. Returns the refusal to report when it still fails, because
+    /// sending on an unknown store could overwrite a record that is the only way to settle an earlier change.
+    private func reloadSentCommandsIfUnread() -> CartCommandSendError? {
+        guard sentCommandStoreUnread else { return nil }
+        let loaded = SentCommandStore.load()
+        guard !loaded.isUnavailable else { return .commandStoreUnavailable }
+        sentCommandStoreUnread = false
+        pendingCommands.merge(Self.normalised(loaded.records)) { _, restored in restored }
+        unreadableSentCommandCarts.formUnion(loaded.unreadableCarts)
+        hasUnscopedUnreadableSentCommand = hasUnscopedUnreadableSentCommand || loaded.hasUnreadableFileWithoutCart
+        return nil
     }
 
     // MARK: - Pairing
@@ -354,11 +386,12 @@ final class CompanionClient: ObservableObject {
         }
     }
 
-    /// Records that the cart answered the last command, and makes the phone's own record go away just as durably.
-    /// Returns why it could not, or nil once nothing is owed.
+    /// Records that the cart answered the last command, and tries to make the phone's own record go away too. Returns
+    /// why it could not, or nil once nothing is owed.
     ///
-    /// A delete that cannot be confirmed keeps the obligation: the same id has to be retried, because a fresh command
-    /// would be applied on top of a cart the phone cannot vouch for.
+    /// A delete that cannot be confirmed keeps the obligation, so the same id still has to be retried before a fresh
+    /// command is applied on top of it. The record is rewritten as answered first, so this cart's next session can drop
+    /// it: the cart's journal already holds that command, and keeping it forever would burn the record cap.
     private func settleResolved() -> CartCommandSendError? {
         guard let sent = lastCommand else {
             commandProgress = nil
@@ -367,8 +400,11 @@ final class CompanionClient: ObservableObject {
         do {
             try SentCommandStore.delete(sent.key)
         } catch {
-            lastCommand?.state = .unresolved
-            pendingCommands[sent.key] = lastCommand
+            var record = sent
+            record.state = .answered
+            try? SentCommandStore.save(record)
+            pendingCommands[record.key] = record
+            lastCommand = record
             commandProgress = .unresolved(commandID: sent.command.id)
             return .commandRecordStuck
         }
@@ -404,6 +440,14 @@ final class CompanionClient: ObservableObject {
             commandProgress = nil
             return
         }
+
+        // A record this cart already answered is only left over because its delete failed. The cart's journal holds that
+        // command, so another session of the same cart may drop it without losing anything.
+        for record in pendingCommands.values
+        where record.cartPeerID == cart.peerID && record.sessionID != cart.sessionID && record.isAnswered {
+            if (try? SentCommandStore.delete(record.key)) != nil { pendingCommands[record.key] = nil }
+        }
+
         let key = SentCommand.Key(cartPeerID: cart.peerID, sessionID: cart.sessionID)
         if let pending = pendingCommands[key] {
             lastCommand = pending
@@ -417,11 +461,50 @@ final class CompanionClient: ObservableObject {
                 commandError = nil
             }
         }
-        // A record the phone could not read cannot become a retry, so it is a warning rather than a lockout, and only
-        // for the cart it belongs to: the shopper checks that cart before repeating the change, and other carts are
-        // untouched.
-        let unreadable = unreadableSentCommandCarts.contains(cart.peerID) || hasUnscopedUnreadableSentCommand
-        commandWarning = unreadable ? "This phone could not read what it last sent this cart. Check the cart before repeating a change." : nil
+
+        // Changes sent to an earlier session of this cart can never be replayed into this one, so they are offered for a
+        // local decision rather than retried.
+        obsoleteCommandIDs = pendingCommands.values
+            .filter { $0.cartPeerID == cart.peerID && $0.sessionID != cart.sessionID }
+            .map(\.command.id)
+            .sorted { $0.uuidString < $1.uuidString }
+        commandWarning = warning(for: cart)
+    }
+
+    /// What the shopper is told about this cart, or nil when the phone can vouch for everything it sent it. None of these
+    /// states is a lockout: the cart stays usable either way.
+    private func warning(for cart: (peerID: UUID, sessionID: UUID)) -> String? {
+        if sentCommandStoreUnread {
+            return "This phone could not read its record of unsent changes. Check the cart before repeating a change."
+        }
+        if unreadableSentCommandCarts.contains(cart.peerID) || hasUnscopedUnreadableSentCommand {
+            return "This phone could not read what it last sent this cart. Check the cart before repeating a change."
+        }
+        if !obsoleteCommandIDs.isEmpty {
+            return "An earlier session of this cart has an unconfirmed change that cannot be retried here. Check the cart."
+        }
+        return nil
+    }
+
+    /// Retires the changes sent to an earlier session of this cart. They cannot be replayed into the current session, so
+    /// this only forgets them: the phone forfeits same-id recovery for those changes, and the cart's own contents are
+    /// what the shopper has to trust instead. Never applies to the current session's record, which is the retryable one.
+    ///
+    /// Returns false when a record could not be confirmed gone, in which case it stays on the list.
+    @discardableResult
+    func retireObsoleteSentCommands() -> Bool {
+        guard let cart = connectedCart else { return false }
+        var retired = true
+        for record in pendingCommands.values where record.cartPeerID == cart.peerID && record.sessionID != cart.sessionID {
+            do {
+                try SentCommandStore.delete(record.key)
+                pendingCommands[record.key] = nil
+            } catch {
+                retired = false
+            }
+        }
+        refreshCommandProgress()
+        return retired
     }
 
     // MARK: - Handshake state
@@ -534,10 +617,6 @@ final class CompanionClient: ObservableObject {
     func send(_ kind: CartCommandKind) -> UUID? {
         guard let cart = connectedCart else { return refuse(.notConnected) }
         guard let snapshot = cartSnapshot else { return refuse(.noSnapshot) }
-        let key = SentCommand.Key(cartPeerID: cart.peerID, sessionID: cart.sessionID)
-        if let pending = pendingCommands[key] {
-            return refuse(.unresolvedCommand(commandID: pending.command.id))
-        }
         return transmit(CartCommand(expectedRevision: snapshot.revision, kind: kind), to: cart)
     }
 
@@ -560,14 +639,25 @@ final class CompanionClient: ObservableObject {
     }
 
     /// Seals one command and writes it down before it can reach the cart: the record is what makes a same-id retry
-    /// possible after a crash, so it has to be durable while the phone still has an id to settle. A command whose
+    /// possible after the phone is killed, so it is written while the phone still has an id to settle. A command whose
     /// record cannot be written is not sent at all.
     ///
-    /// Order: seal in a copy of the stream, write and sync the record, and only then advance the real stream and hand
-    /// the frame to the connection. A refusal therefore costs nothing: the stream has not moved and no obligation was
-    /// recorded.
+    /// Order: make sure the phone knows what it already owes, seal into a copy of the stream, write the record (atomic
+    /// replacement; see `SentCommandStore` for exactly what that does and does not survive), and only then advance the
+    /// real stream and hand the frame to the connection. A refusal therefore costs nothing: the stream has not moved and
+    /// no obligation was recorded.
     private func transmit(_ command: CartCommand, to cart: (peerID: UUID, sessionID: UUID)) -> UUID? {
         if case .awaitingResult(let commandID) = commandProgress { return refuse(.commandInFlight(commandID: commandID)) }
+
+        // A launch whose store read failed knows nothing about what it already owes, so it reads again before deciding.
+        if let failure = reloadSentCommandsIfUnread() { return refuse(failure) }
+
+        // One change per cart and session: a fresh command waits until the recorded one is settled.
+        let key = SentCommand.Key(cartPeerID: cart.peerID, sessionID: cart.sessionID)
+        if let pending = pendingCommands[key], pending.command.id != command.id {
+            return refuse(.unresolvedCommand(commandID: pending.command.id))
+        }
+
         guard let connection, var stream = phoneToCart else { return refuse(.notConnected) }
         guard let plaintext = try? CartMessageFraming.encode(.command(command)),
               let sealed = try? stream.seal(plaintext),
@@ -583,6 +673,11 @@ final class CompanionClient: ObservableObject {
             try SentCommandStore.save(record)
         } catch SentCommandStore.Failure.tooManyRecords {
             return refuse(.tooManyUnsettledCommands)
+        } catch SentCommandStore.Failure.storeUnavailable {
+            sentCommandStoreUnread = true
+            return refuse(.commandStoreUnavailable)
+        } catch SentCommandStore.Failure.recordHoldsAnotherCommand(let commandID) {
+            return refuse(.commandRecordConflict(commandID: commandID))
         } catch {
             return refuse(.commandNotRecorded)
         }
@@ -660,11 +755,14 @@ final class CompanionClient: ObservableObject {
 private struct SentCommand: Codable {
     /// Where the command stands.
     enum State: String, Codable {
-        /// Sealed and on the wire; the cart has not answered yet.
+        /// Sealed and handed to the connection; the cart has not answered.
         case awaitingResult
-        /// The cart may or may not hold the change. Only a retry of this id settles it.
+        /// The cart may or may not hold the change, and no answer has arrived. Only a retry of this id settles it.
         case unresolved
-        /// The cart answered. Nothing is owed, so nothing stays stored.
+        /// The cart answered, but the phone could not confirm its record was gone. The change is settled in the cart, so
+        /// another session of the same cart may drop the record; this session retries it until it can.
+        case answered
+        /// The cart answered and the record was removed. Never written to disk, only used in memory.
         case settled
     }
 
@@ -681,16 +779,24 @@ private struct SentCommand: Codable {
     var state: State
 
     var key: Key { Key(cartPeerID: cartPeerID, sessionID: sessionID) }
+    var isAnswered: Bool { state == .answered }
 }
 
 /// Stores the commands the phone must settle, one file per cart and session under Application Support.
 ///
-/// A file rather than `UserDefaults`: the record has to be durably on disk before the command is transmitted, and
-/// `UserDefaults` gives no acknowledged durable-write boundary to wait for. Each write is atomic, so a launch reads a
-/// whole record or none of it, and a delete is only believed once the file is confirmed gone.
+/// A file rather than `UserDefaults`, because the record has to be on disk before the command is transmitted and
+/// `UserDefaults.set` returns without any statement about the disk.
+///
+/// What the write actually guarantees: `Data.write(options: .atomic)` writes a temporary file and renames it over the
+/// old name, so a phone killed mid-write leaves either the whole old record or the whole new one, never a torn file. It
+/// does not fsync, so a power loss right at that rename is not guaranteed to keep the newest record. That gap is
+/// accepted for this app: the exposure is a change the cart may already hold whose id the phone no longer has, and the
+/// alternative is an explicit fsync on every cart command for a shopping phone. A delete is different: it is only
+/// believed once the file is confirmed gone, because keeping an obligation is recoverable and assuming it is gone is not.
 private enum SentCommandStore {
-    /// A phone that moved between a few carts without settling one. Settled records are deleted as they settle, so
-    /// every file on disk is an open obligation and nothing may be evicted to make room: the cap refuses instead.
+    /// A phone that moved between a few carts without settling one. Settled records are deleted as they settle, and a
+    /// record the cart answered is dropped as soon as another session of that cart sees it, so nearly everything on disk
+    /// is an open obligation. Nothing that is still owed is evicted to make room: the cap refuses instead.
     static let maximumRecords = 8
 
     enum Failure: Error {
@@ -698,21 +804,30 @@ private enum SentCommandStore {
         case writeFailed
         /// The record could not be deleted, so the obligation has to be kept.
         case deleteFailed
+        /// The store directory cannot be read or written at all, so the phone cannot know what it already owes.
+        case storeUnavailable
         /// The phone already owes this many carts a change, and dropping one of those is not an option.
         case tooManyRecords
+        /// This cart and session already holds a different change. Replacing it would drop the one id that can settle it.
+        case recordHoldsAnotherCommand(commandID: UUID)
     }
 
     struct Loaded {
         var records: [SentCommand.Key: SentCommand] = [:]
-        /// Carts whose stored record exists but cannot be read, so the phone cannot say what it last sent them.
+        /// Carts whose stored record cannot be read, so the phone cannot say what it last sent them.
         var unreadableCarts: Set<UUID> = []
         /// True when such a file could not even be attributed to a cart, so the warning cannot be scoped.
         var hasUnreadableFileWithoutCart = false
+        /// True when the directory itself could not be listed. That says nothing about what it holds, so it must not be
+        /// mistaken for an empty store.
+        var isUnavailable = false
     }
 
     static let directoryName = "PendingCommands"
     /// One file per cart and session, named so an unreadable record still says which cart it belonged to.
     private static let fileNamePrefix = "pending-"
+    /// A record the phone could not decode, moved aside so the evidence outlives the next write for the same slot.
+    private static let corruptFilePrefix = "corrupt-"
     private static let fileNameSuffix = ".json"
 
     /// The directory holding the records, created on first use. Nil only when the system offers no application support
@@ -726,37 +841,57 @@ private enum SentCommandStore {
         directory?.appendingPathComponent("\(fileNamePrefix)\(key.cartPeerID.uuidString)-\(key.sessionID.uuidString)\(fileNameSuffix)")
     }
 
-    /// The key a file name carries, so an unreadable record can still be attributed to the cart it was sent to. The name
-    /// is two hyphenated UUID strings joined by a hyphen: a UUID string is always 36 characters, so the shape is fixed.
-    private static func key(fromFileName name: String) -> SentCommand.Key? {
-        guard name.hasPrefix(fileNamePrefix), name.hasSuffix(fileNameSuffix) else { return nil }
-        let core = name.dropFirst(fileNamePrefix.count).dropLast(fileNameSuffix.count)
-        guard core.count == 73 else { return nil }
-        guard let cartPeerID = UUID(uuidString: String(core.prefix(36))),
-              let sessionID = UUID(uuidString: String(core.suffix(36))) else { return nil }
-        return SentCommand.Key(cartPeerID: cartPeerID, sessionID: sessionID)
+    /// The cart a stored file names, so a warning can be scoped to it. Pending and corrupt names both start with the
+    /// cart's UUID string, which is always 36 characters.
+    private static func cartID(fromStoredFileName name: String) -> UUID? {
+        let core: Substring
+        if name.hasPrefix(fileNamePrefix), name.hasSuffix(fileNameSuffix) {
+            core = name.dropFirst(fileNamePrefix.count).dropLast(fileNameSuffix.count)
+        } else if name.hasPrefix(corruptFilePrefix), name.hasSuffix(fileNameSuffix) {
+            core = name.dropFirst(corruptFilePrefix.count).dropLast(fileNameSuffix.count)
+        } else {
+            return nil
+        }
+        guard core.count >= 36 else { return nil }
+        return UUID(uuidString: String(core.prefix(36)))
     }
 
-    /// Every stored record, plus the carts whose record could not be read. An unreadable record stays in place: it is
-    /// the only evidence that the phone ever owed that cart a change, and it cannot be turned into a retry.
+    /// Every stored record, plus the carts the phone cannot vouch for. A record it cannot decode is moved aside so the
+    /// evidence that something was owed to that cart survives the next write for the same slot.
+    ///
+    /// A directory that cannot be listed reports `isUnavailable` instead of an empty store: the caller must not treat
+    /// unknown contents as no obligations.
     static func load() -> Loaded {
         var loaded = Loaded()
-        guard let directory, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
-            return loaded
+        guard let directory else { return Loaded(isUnavailable: true) }
+        guard FileManager.default.fileExists(atPath: directory.path) else { return loaded }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        } catch {
+            return Loaded(isUnavailable: true)
         }
         let decoder = JSONDecoder()
         for name in names {
             let url = directory.appendingPathComponent(name)
             guard let data = try? Data(contentsOf: url), let record = try? decoder.decode(SentCommand.self, from: data) else {
-                // The phone cannot say what it last sent this cart, so the cart gets a warning rather than a lockout.
-                if let key = key(fromFileName: name) {
-                    loaded.unreadableCarts.insert(key.cartPeerID)
-                } else {
+                if name.hasPrefix(fileNamePrefix) {
+                    // Kept as evidence, and the cart still gets the warning even when the file cannot be read again.
+                    moveAside(url)
+                    if let cartPeerID = cartID(fromStoredFileName: name) {
+                        loaded.unreadableCarts.insert(cartPeerID)
+                    } else {
+                        loaded.hasUnreadableFileWithoutCart = true
+                    }
+                } else if let cartPeerID = cartID(fromStoredFileName: name) {
+                    // A record moved aside on an earlier launch: its cart still cannot be vouched for.
+                    loaded.unreadableCarts.insert(cartPeerID)
+                } else if name.hasSuffix(fileNameSuffix) {
                     loaded.hasUnreadableFileWithoutCart = true
                 }
                 continue
             }
-            // A settled record left behind by a crash mid-delete is not an obligation, so it is cleared here.
+            // A settled record left behind by a kill between the answer and the delete is not an obligation.
             guard record.state != .settled else {
                 try? FileManager.default.removeItem(at: url)
                 continue
@@ -766,13 +901,26 @@ private enum SentCommandStore {
         return loaded
     }
 
-    /// Writes the record atomically and lets the caller report a failure it must not send past.
+    /// Writes the record and lets the caller report a failure it must not send past.
+    ///
+    /// Never replaces a different command in the same cart and session: the id in that file is the only thing that can
+    /// settle the change it describes, so a collision is refused rather than resolved.
     static func save(_ record: SentCommand) throws {
         guard record.state != .settled, let url = fileURL(for: record.key) else { throw Failure.writeFailed }
-        let alreadyStored = FileManager.default.fileExists(atPath: url.path)
-        guard alreadyStored || openRecordCount() < maximumRecords else { throw Failure.tooManyRecords }
+        guard let directory else { throw Failure.storeUnavailable }
+        if let stored = storedRecord(at: url) {
+            guard stored.command.id == record.command.id else {
+                throw Failure.recordHoldsAnotherCommand(commandID: stored.command.id)
+            }
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            // Unreadable: nothing can be settled from those bytes, so the slot is taken and the evidence moved aside.
+            moveAside(url)
+        }
+        guard FileManager.default.fileExists(atPath: url.path) || openRecordCount() < maximumRecords else {
+            throw Failure.tooManyRecords
+        }
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(record).write(to: url, options: .atomic)
         } catch {
             throw Failure.writeFailed
@@ -782,6 +930,7 @@ private enum SentCommandStore {
     /// Deletes the record and confirms it is gone. A delete this cannot confirm throws, so the caller keeps the
     /// obligation instead of assuming the phone is clear.
     static func delete(_ key: SentCommand.Key) throws {
+        guard directory != nil else { throw Failure.storeUnavailable }
         guard let url = fileURL(for: key) else { throw Failure.deleteFailed }
         do {
             try FileManager.default.removeItem(at: url)
@@ -791,6 +940,29 @@ private enum SentCommandStore {
             throw Failure.deleteFailed
         }
         guard !FileManager.default.fileExists(atPath: url.path) else { throw Failure.deleteFailed }
+    }
+
+    private static func storedRecord(at url: URL) -> SentCommand? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(SentCommand.self, from: data)
+    }
+
+    /// The cart and session a pending file name carries, so a file moved aside still says which slot it belonged to.
+    private static func slotName(fromStoredFileName name: String) -> String? {
+        guard name.hasPrefix(fileNamePrefix), name.hasSuffix(fileNameSuffix) else { return nil }
+        let core = name.dropFirst(fileNamePrefix.count).dropLast(fileNameSuffix.count)
+        guard core.count == 73,
+              UUID(uuidString: String(core.prefix(36))) != nil,
+              UUID(uuidString: String(core.suffix(36))) != nil else { return nil }
+        return String(core)
+    }
+
+    /// Renames a file the phone cannot decode, so the evidence outlives the next write for that slot. A file that cannot
+    /// be moved stays where it is, which keeps the warning and costs only the slot.
+    private static func moveAside(_ url: URL) {
+        let slot = slotName(fromStoredFileName: url.lastPathComponent) ?? "unknown"
+        let name = "\(corruptFilePrefix)\(slot)-\(UUID().uuidString)\(fileNameSuffix)"
+        try? FileManager.default.moveItem(at: url, to: url.deletingLastPathComponent().appendingPathComponent(name))
     }
 
     private static func openRecordCount() -> Int {
@@ -827,6 +999,11 @@ enum CartCommandSendError: Error, Equatable {
     /// The change could not be written down on this phone, so it was never sent. A command that might apply has to be
     /// recoverable by id, and an unrecorded one is not.
     case commandNotRecorded
+    /// This phone cannot read its own record of unsent changes, so it will not send anything that could overwrite one.
+    case commandStoreUnavailable
+    /// This phone already holds a different unconfirmed change for this cart and session, so a fresh one would replace
+    /// the only id that can settle it.
+    case commandRecordConflict(commandID: UUID)
     /// The cart answered, but this phone could not confirm its own record of the change is gone, so the change still
     /// has to be retried before anything else is applied on top of it.
     case commandRecordStuck
@@ -846,6 +1023,8 @@ enum CartCommandSendError: Error, Equatable {
         case .commandSentToAnotherCart: "The last change was sent to another cart."
         case .commandSentInAnotherSession: "The last change was sent in an earlier session."
         case .commandNotRecorded: "This phone could not save the change, so it was not sent."
+        case .commandStoreUnavailable: "This phone could not read its own record of unsent changes, so nothing was sent."
+        case .commandRecordConflict: "This phone has a different unconfirmed change for this cart. Retry that one."
         case .commandRecordStuck: "The cart answered, but this phone could not clear the change. Retry it to clear it."
         case .tooManyUnsettledCommands: "Another cart still has an unconfirmed change, so this one cannot be sent yet."
         case .notConnected: "The cart is not connected."
