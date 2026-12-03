@@ -330,6 +330,8 @@ final class CartCommandService {
             return "The cart total is too large to show."
         case .discountExceedsSubtotal:
             return "A promotion discounts more than its item costs, so the total is unavailable."
+        case .negativeLineAmount:
+            return "A cart line holds a negative amount, so the total is unavailable."
         case .invalidPolicy:
             return "The cart's promotions are not valid, so the total is unavailable."
         case .lineTotalMismatch:

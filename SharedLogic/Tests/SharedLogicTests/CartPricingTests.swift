@@ -129,7 +129,7 @@ private func makePolicy(_ rules: [PricingRule]) throws -> PricingPolicy {
 @Test func lineTotalIsDerivedAndAStatedOneThatDisagreesIsRefused() throws {
     // A line reports its own total as `subtotal - discount`, so a row and the summary cannot disagree about what it
     // costs. A stored line that states a different total is refused rather than trusted.
-    let line = PricedLine(
+    let line = try PricedLine(
         productID: apple,
         quantity: 1,
         unitPrice: Money(amount: 100),
@@ -143,6 +143,36 @@ private func makePolicy(_ rules: [PricingRule]) throws -> PricingPolicy {
     """.utf8)
     #expect(throws: PricingError.lineTotalMismatch) {
         _ = try JSONDecoder().decode(PricedLine.self, from: inconsistent)
+    }
+}
+
+@Test func lineWithANegativeAmountIsRefusedRatherThanTrapping() throws {
+    // The total is `subtotal - discount` and is read on every screen, so the amounts are validated where the line is
+    // made. Without that, a line holding subtotal `Int.min` would trap on the subtraction instead of being refused.
+    #expect(throws: PricingError.negativeLineAmount) {
+        _ = try PricedLine(
+            productID: apple,
+            quantity: 1,
+            unitPrice: Money(amount: 1),
+            subtotal: Money(amount: .min),
+            discount: Money(amount: 1)
+        )
+    }
+    #expect(throws: PricingError.negativeLineAmount) {
+        _ = try PricedLine(
+            productID: apple,
+            quantity: 1,
+            unitPrice: Money(amount: 1),
+            subtotal: Money(amount: 100),
+            discount: Money(amount: -1)
+        )
+    }
+    // Decoding runs the same validation, so a stored line cannot carry an amount no cart could have been priced into.
+    let outlying = Data("""
+    {"productID":"8997030380016","quantity":1,"unitPrice":1,"subtotal":-9223372036854775808,"discount":1,"total":0}
+    """.utf8)
+    #expect(throws: PricingError.negativeLineAmount) {
+        _ = try JSONDecoder().decode(PricedLine.self, from: outlying)
     }
 }
 

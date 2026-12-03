@@ -56,7 +56,7 @@ func unsupportedVersionRejected(version: Int) throws {
 
 @Test func snapshotRoundTripCarriesPricing() throws {
     let pricing = try CartPricing(lines: [
-        PricedLine(
+        try PricedLine(
             productID: ProductID("899"),
             quantity: 3,
             unitPrice: Money(amount: 8_000),

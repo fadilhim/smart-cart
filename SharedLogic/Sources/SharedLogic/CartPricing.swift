@@ -20,6 +20,9 @@ public enum PricingError: Error, Equatable, Sendable {
     /// The policy breaks its own bounds: a percent outside 1...90, a threshold below 2, a fixed amount that is
     /// not positive, or two rules of the same kind on one product.
     case invalidPolicy
+    /// A line's subtotal or discount is negative. Money is never negative in the domain, so no cart could have been
+    /// priced into such a line.
+    case negativeLineAmount
     /// A discount is larger than the amount it discounts, which would leave a negative total.
     case discountExceedsSubtotal
     /// A decoded `PricedLine` states a total that is not its `subtotal - discount`. The total is derived, so a
@@ -93,19 +96,26 @@ public struct PricedLine: Codable, Equatable, Sendable {
     /// What the best matching rule took off this line, never more than `subtotal`.
     public let discount: Money
     /// `subtotal - discount`, derived rather than accepted, so a line cannot be built holding a total that disagrees
-    /// with the two amounts it carries. `CartPricing` is where the bounds are enforced: it refuses a line whose
-    /// discount is negative or larger than its subtotal.
+    /// with the two amounts it carries. The initializer is what makes that subtraction safe: `0 <= discount <=
+    /// subtotal`, so the difference is a non-negative amount that cannot overflow.
     public var total: Money {
         Money(amount: subtotal.amount - discount.amount)
     }
 
+    /// Validates the two amounts `total` is derived from, which is every way a line can be built or decoded.
+    ///
+    /// Throws `.negativeLineAmount` for a negative subtotal or discount and `.discountExceedsSubtotal` for a discount
+    /// larger than its subtotal. Without this, a line holding subtotal `Int.min` would trap where it was read instead
+    /// of being refused where it was made.
     public init(
         productID: ProductID,
         quantity: Int,
         unitPrice: Money,
         subtotal: Money,
         discount: Money
-    ) {
+    ) throws {
+        guard subtotal.amount >= 0, discount.amount >= 0 else { throw PricingError.negativeLineAmount }
+        guard discount.amount <= subtotal.amount else { throw PricingError.discountExceedsSubtotal }
         self.productID = productID
         self.quantity = quantity
         self.unitPrice = unitPrice
@@ -117,25 +127,25 @@ public struct PricedLine: Codable, Equatable, Sendable {
         case productID, quantity, unitPrice, subtotal, discount, total
     }
 
-    /// The amounts are encoded as held, `total` included, so the wire carries the line the cart priced. A decoded
-    /// line is checked against itself: a payload whose discount is negative or larger than its subtotal, or whose
-    /// stated total is not `subtotal - discount`, fails to load rather than being displayed as it claims to be.
+    /// The amounts are encoded as held, `total` included, so the wire carries the line the cart priced.
+    ///
+    /// A decoded line is checked against itself: the amounts are validated by the initializer, and a stated total that
+    /// is not `subtotal - discount` fails to load rather than being displayed as it claims to be.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let subtotal = try container.decode(Money.self, forKey: .subtotal)
         let discount = try container.decode(Money.self, forKey: .discount)
         let statedTotal = try container.decode(Money.self, forKey: .total)
-        guard discount.amount >= 0, discount.amount <= subtotal.amount else {
-            throw PricingError.discountExceedsSubtotal
-        }
+        try self.init(
+            productID: try container.decode(ProductID.self, forKey: .productID),
+            quantity: try container.decode(Int.self, forKey: .quantity),
+            unitPrice: try container.decode(Money.self, forKey: .unitPrice),
+            subtotal: subtotal,
+            discount: discount
+        )
         guard statedTotal.amount == subtotal.amount - discount.amount else {
             throw PricingError.lineTotalMismatch
         }
-        self.productID = try container.decode(ProductID.self, forKey: .productID)
-        self.quantity = try container.decode(Int.self, forKey: .quantity)
-        self.unitPrice = try container.decode(Money.self, forKey: .unitPrice)
-        self.subtotal = subtotal
-        self.discount = discount
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -160,8 +170,8 @@ public struct CartPricing: Codable, Equatable, Sendable {
     public let total: Money
 
     /// Sums the lines rather than taking totals from the caller, so the invariants cannot be asserted by hand
-    /// into disagreement. Throws `.arithmeticOverflow` when a sum does not fit in `Int` and
-    /// `.discountExceedsSubtotal` when a line discounts more than it is worth.
+    /// into disagreement. Throws `.arithmeticOverflow` when a sum does not fit in `Int`, and a line error
+    /// (`.negativeLineAmount`, `.discountExceedsSubtotal`) when a line could not have been priced into.
     public init(lines: [PricedLine]) throws {
         var subtotal = Money.zero
         var discount = Money.zero
@@ -201,8 +211,9 @@ public struct CartPricing: Codable, Equatable, Sendable {
 /// discount is taken off whole and capped at the subtotal. Discounts are computed per line and then summed,
 /// so the rounding order is defined by the cart's line order.
 ///
-/// Throws `.unknownProduct` when a line has left the catalog and `.arithmeticOverflow` when any step does not
-/// fit in `Int`.
+/// Throws `.unknownProduct` when a line has left the catalog, `.arithmeticOverflow` when any step does not fit in
+/// `Int`, and a line error (`.negativeLineAmount`, `.discountExceedsSubtotal`) when a catalog price or a rule would
+/// price a line into amounts no real line holds.
 public func price(_ cart: Cart, catalog: Catalog, policy: PricingPolicy) throws -> CartPricing {
     var lines: [PricedLine] = []
     lines.reserveCapacity(cart.lines.count)
@@ -214,7 +225,7 @@ public func price(_ cart: Cart, catalog: Catalog, policy: PricingPolicy) throws 
         let subtotal = try checked { try product.unitPrice.multiplied(by: line.quantity) }
         let discount = try discount(for: line, subtotal: subtotal, policy: policy)
         lines.append(
-            PricedLine(
+            try PricedLine(
                 productID: line.productID,
                 quantity: line.quantity,
                 unitPrice: product.unitPrice,
