@@ -45,6 +45,10 @@ class CartManager: ObservableObject {
     /// declares. Screens read their lines and totals from here instead of summing or applying a promotion rule
     /// themselves; nil means the cart could not be priced, and `pricingFailure` says why.
     @Published private(set) var pricing: CartPricing?
+    /// Promotions the cart is one step short of, computed by the pricing module and refreshed with `pricing`, largest
+    /// saving first. A screen shows one row from here and never works a threshold out itself. Empty whenever the cart
+    /// could not be priced, since a hint rests on the same projection.
+    @Published private(set) var promoHints: [PromoHint] = []
     /// Why `pricing` is nil for a cart that holds lines. Shown where a total would go, so a cart that cannot be
     /// priced is never mistaken for one that costs nothing.
     @Published private(set) var pricingFailure: String?
@@ -101,19 +105,17 @@ class CartManager: ObservableObject {
     }
 
     private func record(_ outcome: CartCommandService.SnapshotOutcome) {
-        record(outcome.snapshot)
-        if let pricingFailure = outcome.pricingFailure { self.pricingFailure = pricingFailure }
-    }
-
-    private func record(_ snapshot: CartSnapshot) {
+        let snapshot = outcome.snapshot
         cartRevision = snapshot.revision
         cartLines = snapshot.cart.map { CartLine(productID: ProductID($0.productID), quantity: $0.quantity) }
         pricing = snapshot.pricing
+        promoHints = outcome.promoHints
         // A snapshot of a cart that holds lines but carries no pricing cannot be totalled, and saying so beats
         // showing nothing where the total belongs.
-        pricingFailure = snapshot.pricing == nil && !snapshot.cart.isEmpty
-            ? "The cart could not be priced, so the total is unavailable."
-            : nil
+        pricingFailure = outcome.pricingFailure
+            ?? (snapshot.pricing == nil && !snapshot.cart.isEmpty
+                ? "The cart could not be priced, so the total is unavailable."
+                : nil)
     }
     
     /// The cart view's plus button: one more unit of an item the cart already holds.
@@ -222,9 +224,10 @@ extension CartManager: CartCommandHandling {
             return CartCommandResultMessage(commandID: command.id, outcome: .unavailable, snapshot: nil)
         }
         let message = service.applyPhoneCommand(command)
-        // A phone command changes the same cart the cart screen shows, so the lines move with it.
-        if let snapshot = message.snapshot {
-            record(snapshot)
+        // A phone command changes the same cart the cart screen shows, so its lines, totals and hints move with it.
+        // The message carries the snapshot the phone sees; the hints stay off the wire, so the outcome is read back.
+        if message.snapshot != nil, let outcome = try? service.snapshotOutcome() {
+            record(outcome)
         }
         return message
     }

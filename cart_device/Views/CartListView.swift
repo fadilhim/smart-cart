@@ -29,6 +29,16 @@ struct CartListView: View {
         guard let pricing = cartManager.pricing, pricing.subtotal.amount > 0 else { return 0 }
         return Int((Double(pricing.discount.amount) / Double(pricing.subtotal.amount) * 100).rounded())
     }
+
+    /// The one promotion hint the list shows, already worded: the cart's biggest saving, read from the pricing module
+    /// rather than worked out here. Nil while the cart cannot be priced, when no line is short of a promotion, or when
+    /// the hinted product has no row to name. A review panel replaces this list outright (`HomeScreen`), so there is
+    /// nothing left to hide then.
+    private var promoHintText: String? {
+        guard cartManager.pricing != nil, let hint = cartManager.promoHints.first else { return nil }
+        guard let item = items.first(where: { $0.barcode == hint.productID.rawValue }) else { return nil }
+        return "Add \(hint.additionalUnitsRequired) more \(item.name) to save \(formattedRupiah(hint.projectedDiscount))"
+    }
     
     /// The amounts one line carries: what it costs at catalog prices, what it earned off and what it costs. All
     /// three come from `CartPricing`, so the row never adds up or discounts a line itself.
@@ -250,6 +260,14 @@ struct CartListView: View {
                             }
                             
                             Divider()
+                        }
+
+                        // At most one hint, as one plain line: the pricing module already ranked them.
+                        if let promoHintText {
+                            Text(promoHintText)
+                                .font(.body)
+                                .foregroundColor(.accent)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .padding(24) // Internal padding inside the white card
