@@ -41,7 +41,7 @@ One iPad cart, one iPhone, local network only, no cloud for core shopping. That 
 
 The phone sends commands with an expected revision. It never sends cart state.
 
-## Five decisions worth defending
+## Six decisions worth defending
 
 ### 1. Revision plus journal, not deltas
 
@@ -77,7 +77,15 @@ Two consequences that matter for measurement. Manual confirmation is allowed wit
 
 `GroceryItem` remains the model every existing view reads, but it is now a **derived projection** written by exactly one place: the command service, after a successful save. Views were not migrated to the new store.
 
-Why: a full UI migration was a larger change than the problem justified, and the single-writer rule is what makes the projection honest. Cost: the rule is enforced by convention and review, not by the type system, and `CartListView` still applies hardcoded promotion discounts that the review panel does not. That is the last place two authorities disagree about money.
+Why: a full UI migration was a larger change than the problem justified, and the single-writer rule is what makes the projection honest. Cost: the rule is enforced by convention and review, not by the type system.
+
+### 6. Money is computed once, in the package
+
+`CartPricing` turns catalog prices plus `PricingRule` values into per-line subtotal, discount and total, then cart totals. Rules describe intent (`buyQuantityPercentOff`, `buyQuantityFixedOff`) rather than product names, the shopper gets the best matching rule, rounding is integer half-up to the nearest rupiah computed per line and summed, and every total is derived rather than accepted. The cart puts `CartPricing` in the snapshot, and the review panel, the cart list and payment read that one answer.
+
+Why: the same cart was previously priced in three places, one of them keyed by product name inside a view and rounded to the nearest thousand. Money is state, and state has one authority on this cart.
+
+What this cost, stated plainly. Real carts now display nearest-rupiah amounts rather than the old nearest-thousand rounding, which is a visible change. The "Buy N more, get X% off" hint in the cart list was removed rather than reimplemented, because its threshold and percent now live only inside the rules. And building the module produced the most repeated defect of the project: every value that stopped being stored also lost its validation until review put it back at the constructor (`Cart` totals, `CartPricing` totals, `PricedLine.total`). Deriving a value is only safe if the invariant moves with it.
 
 ## What the review loop actually caught
 
@@ -141,12 +149,13 @@ What they do not prove: anything about Network framework, Keychain, SwiftData mi
 8. **Quarantine is not tamper-proof.** A quarantined record is ignored by filename, so renaming one to a canonical pending name would load it again. That is outside the threat model, but the filename is not validated against its payload.
 9. **Existence checks conflate failure with absence.** A metadata lookup that fails after a successful rename is not distinguished from a confirmed not-found, so the narrowest filesystem fault could still allow a replacement.
 10. **Evidence files are bounded best-effort.** Pruning runs at load, not at save, and removal failures are ignored, so the two-file bound can be exceeded.
+11. **A promo hint was removed, not redesigned.** The cart no longer tells a shopper they are one unit short of a discount, because the rule data now lives inside the pricing module. The information is useful and the module already knows it.
 
 ## What I would do next, in order
 
 1. **Run it on two devices** and record the three results above, pass or fail.
 2. **Add a test target for the phone** and the store, with an injectable base directory. Every late finding lived there.
-3. **Move promotions into the domain** or remove them, so the panel and the cart agree on money.
+3. **Restore the promo hint** removed with the pricing change, by exposing which rules are close to triggering rather than by recomputing them in a view.
 4. **Wire one phone affordance** to the command channel, most likely remove-item, so the channel has a user-facing purpose.
 
 ## Reproduce
