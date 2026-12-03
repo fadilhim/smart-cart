@@ -23,6 +23,9 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
     private var lastProcessingTime: Date = Date.distantPast
     private var lastDebugLogTime: Date = Date.distantPast
     private let processingInterval: TimeInterval = 0.5
+    /// A capture session takes its input and output once. Starting the camera again after a stop resumes the same
+    /// session instead of stacking a second video output on it, which would process every frame twice.
+    private var isCameraConfigured = false
     
     private lazy var detectionModel: VNCoreMLModel = {
         do {
@@ -75,6 +78,9 @@ class ProductDetector: NSObject, ObservableObject, AVCaptureVideoDataOutputSampl
             print("REAR CAM Cannot create camera input")
             return
         }
+        
+        guard !isCameraConfigured else { return }
+        isCameraConfigured = true
         
         captureSession.beginConfiguration()
         if captureSession.canAddInput(input) { captureSession.addInput(input) }

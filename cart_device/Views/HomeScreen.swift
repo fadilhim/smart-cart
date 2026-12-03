@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import AVFoundation
 import SharedLogic
 
 private enum ScanPhase {
@@ -95,6 +96,16 @@ struct HomeScreen: View {
                                 .padding(.horizontal, 24)
                                 .padding(.bottom, 20)
                             
+                            if verification.hasUnsavedRecords {
+                                // Persistent on purpose: it stays until the row is actually in the store.
+                                Text("Verification record not saved")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.accent)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 24)
+                                    .padding(.bottom, 20)
+                            }
+                            
                             Spacer()
                             
                             HStack(spacing: 16) {
@@ -178,10 +189,12 @@ struct HomeScreen: View {
             guard scanPhase == .validatingItem else { return }
             scanMessage = message
         }
-        .onChange(of: verification.lastOutcome) { _, outcome in
-            guard let outcome else { return }
+        .onChange(of: verification.lastSettlement) { _, settlement in
+            // A settlement, not the outcome: two machine-supported scans of the same product carry equal outcomes
+            // and only the identity of this event can tell them apart.
+            guard let settlement else { return }
 
-            switch outcome {
+            switch settlement.outcome {
             case .machineSupported, .manuallyConfirmed, .cancelled:
                 // Settled and off the screen: the barcode scanner comes back for the next item.
                 productDetector.stopScanning()
@@ -192,6 +205,12 @@ struct HomeScreen: View {
                 // Waiting for a human. The camera keeps running so Retry has something to retry.
                 break
             }
+        }
+        .onChange(of: verification.pendingReview) { _, review in
+            // The panel replaces the cart list, and with it the removal dialog and its state. Clearing the flag is
+            // what keeps the scanner from coming back paused once the review is settled.
+            guard review != nil else { return }
+            cartManager.isRemovingItem = false
         }
     }
     
@@ -305,6 +324,7 @@ struct HomeScreen: View {
                 .padding(.top, 10)
             
             Button {
+                restartRearCamera()
                 verification.retryCamera()
             } label: {
                 panelButtonLabel("Retry camera", foreground: .white, fill: Color.primaryGreen)
@@ -339,21 +359,31 @@ struct HomeScreen: View {
             
             Spacer()
             
-            HStack(alignment: .lastTextBaseline) {
-                Text("Total")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(Color.text)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .lastTextBaseline) {
+                    Text("Subtotal")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(Color.text)
+                    
+                    Spacer()
+                    
+                    Text(formattedRupiah(cartSubtotal))
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Color.primaryGreen)
+                }
                 
-                Spacer()
-                
-                Text(formattedRupiah(cartTotal))
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Color.primaryGreen)
+                Text("Promotions apply at checkout")
+                    .font(.caption)
+                    .foregroundStyle(Color.gray)
             }
             .padding(.vertical, 24)
         }
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .onAppear {
+            // Panel appearance is one of the moments unsaved provenance gets another chance.
+            verification.flushUnsavedOutcomes()
+        }
     }
     
     private func panelButtonLabel(_ title: String, foreground: Color, fill: Color = .clear) -> some View {
@@ -401,7 +431,9 @@ struct HomeScreen: View {
         return labels.joined(separator: ", ")
     }
     
-    private var cartTotal: Double {
+    /// The cart's undiscounted sum. The panel says `Subtotal` and names where promotions apply, because
+    /// `CartListView` shows a promotion-adjusted total and this figure must not pass for it.
+    private var cartSubtotal: Double {
         cartItems.reduce(0) { $0 + $1.price * Double($1.quantity) }
     }
     
@@ -425,6 +457,26 @@ struct HomeScreen: View {
         scanPhase = .scanningBarcode
         scanMessage = "Scan the item barcode"
         
+        resumeAttemptIfNeeded()
+    }
+    
+    /// This screen can be rebuilt (a disconnect and reconnect, for example) while the coordinator still holds an
+    /// attempt. Land back on the item instead of on the barcode scanner, with the camera running: otherwise the
+    /// review is unreachable and Retry has no camera behind it.
+    private func resumeAttemptIfNeeded() {
+        guard verification.isAttemptActive else { return }
+        scanPhase = .validatingItem
+        scanMessage = verification.statusMessage
+        restartRearCamera()
+    }
+    
+    /// Wires the detector to the coordinator and starts it if it is not already capturing. Called on resume and on
+    /// Retry, so neither can reopen an observation window with no camera feeding it.
+    private func restartRearCamera() {
+        productDetector.verificationCoordinator = verification
+        if !productDetector.captureSession.isRunning {
+            productDetector.startScanning()
+        }
     }
     
     private func processScannedBarcode(_ barcode: String) {
@@ -433,8 +485,7 @@ struct HomeScreen: View {
             scanMessage = "Now place \(product.name) in the cart"
             scanPhase = .validatingItem
 
-            productDetector.verificationCoordinator = verification
-            productDetector.startScanning()
+            restartRearCamera()
             verification.begin(productID: ProductID(product.barcode), expectedLabel: product.aiLabel)
 
         case .failure(.notFound(let barcode)):

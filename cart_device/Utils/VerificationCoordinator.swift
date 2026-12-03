@@ -8,6 +8,21 @@ import Foundation
 import SwiftData
 import SharedLogic
 
+/// One settlement, given its own identity by `VerificationCoordinator`.
+///
+/// An equatable outcome is not an event. Two machine-supported scans of the same product produce byte-identical
+/// `VerificationOutcome` values, so a screen driven off equality would swallow the second one and stay on the
+/// item with the camera already gone. The `id` is what makes each settlement observable exactly once.
+struct VerificationSettlement: Equatable, Identifiable {
+    let id: UUID
+    let outcome: VerificationOutcome
+
+    init(_ outcome: VerificationOutcome) {
+        self.id = UUID()
+        self.outcome = outcome
+    }
+}
+
 /// Ties the verification core to the cart screen: a barcode scan opens an attempt, the rear camera feeds it
 /// observations, and the outcome is the only thing allowed to change the cart.
 ///
@@ -23,6 +38,14 @@ import SharedLogic
 ///
 /// **A review-required attempt never mutates the cart.** `.flagMismatch` and `.inconclusive` (a timeout is one of
 /// those) leave the cart exactly as it was, and only `retryCamera`, `confirmManually` or `cancel` settle them.
+///
+/// ## Provenance
+///
+/// Every settlement tries to write a `PersistedVerificationOutcome` first, but that write is not a precondition:
+/// a shopper must not be stopped because an audit row could not be written. A failed write waits in
+/// `unsavedOutcomes` and is retried on the next command, when the review panel appears and when the app leaves the
+/// foreground; `hasUnsavedRecords` keeps saying "not saved" until the row exists. Nothing here reports a record
+/// as saved before the store has it.
 @MainActor
 final class VerificationCoordinator: ObservableObject {
     /// The attempt waiting for a human decision. Set for `.flagMismatch` and `.inconclusive`, cleared as soon as
@@ -30,8 +53,13 @@ final class VerificationCoordinator: ObservableObject {
     @Published private(set) var pendingReview: VerificationAttempt?
     /// One line for the scan column: what the last route did, including why the cart did not change.
     @Published private(set) var statusMessage = ""
-    /// The last outcome the core reported, kept for the screen and for logging.
-    @Published private(set) var lastOutcome: VerificationOutcome?
+    /// The last settlement, as an event. Screens watch this instead of the outcome value: see `VerificationSettlement`.
+    @Published private(set) var lastSettlement: VerificationSettlement?
+    /// True while a settled outcome exists only in memory. The screens show it until the row lands.
+    @Published private(set) var hasUnsavedRecords = false
+
+    /// The last settlement's outcome, for reading. Never use it to detect a settlement: it repeats.
+    var lastOutcome: VerificationOutcome? { lastSettlement?.outcome }
 
     /// The thresholds the core judges evidence with. The review panel reads the confidence floor from here so its
     /// evidence line and the decision it explains cannot disagree.
@@ -46,16 +74,32 @@ final class VerificationCoordinator: ObservableObject {
     /// The product whose attempt is open or waiting for review; the session holds the attempt itself.
     private var activeProductID: ProductID?
     private var expiryTimer: Timer?
+    /// Outcomes the store refused, oldest first. In memory only: this is the gap between the decision and its row.
+    private var unsavedOutcomes: [UnsavedOutcome] = []
+
+    /// One outcome waiting for its row. `attemptID` and `reason` say which attempt it came from and why it could
+    /// not be written, so a retry and its log lines name the same attempt instead of a bare payload.
+    private struct UnsavedOutcome: Identifiable {
+        let id = UUID()
+        let attemptID: UUID
+        let outcome: VerificationOutcome
+        let reason: String
+    }
 
     init(cartManager: CartManager) {
         self.cartManager = cartManager
     }
+
+    /// True while an attempt is open or waiting for review, so a rebuilt screen can resume the phase it belongs in.
+    var isAttemptActive: Bool { currentAttempt != nil }
 
     // MARK: - Attempt lifecycle
 
     /// Opens an attempt for a product the barcode scan matched. An attempt still open is abandoned first, because
     /// the core allows one attempt per product and a new scan means the operator moved on.
     func begin(productID: ProductID, expectedLabel: String) {
+        // A scan is also the next command, so it is one of the places the provenance queue gets another chance.
+        flushUnsavedOutcomes()
         abandonCurrentAttempt(reason: "superseded by a new scan", publishing: false)
         do {
             let attempt = try session.openAttempt(
@@ -92,7 +136,7 @@ final class VerificationCoordinator: ObservableObject {
         }
         do {
             if let outcome = try session.record(observation: observation, for: attempt, now: Date()) {
-                route(outcome)
+                route(outcome, attemptID: attempt.id)
             }
         } catch {
             // Refused: the window is shut or the attempt is already decided. The expiry sweep or the operator
@@ -132,7 +176,7 @@ final class VerificationCoordinator: ObservableObject {
                 reason: Self.confirmationReason(for: attempt),
                 now: Date()
             )
-            route(outcome)
+            route(outcome, attemptID: attempt.id)
         } catch {
             statusMessage = "Could not confirm the item (\(error))."
         }
@@ -153,7 +197,7 @@ final class VerificationCoordinator: ObservableObject {
             return
         }
         for outcome in session.expire(now: Date()) {
-            route(outcome)
+            route(outcome, attemptID: attempt.id)
         }
     }
 
@@ -180,43 +224,45 @@ final class VerificationCoordinator: ObservableObject {
     // MARK: - Routing
 
     /// The only place a cart mutation is triggered, and the only place a review is put on screen. `publishing`
-    /// false keeps the outcome off `lastOutcome`, for a call the screen has no state change to make for.
-    private func route(_ outcome: VerificationOutcome, publishing: Bool = true) {
-        // Provenance first: a final resolution leaves the session, so the row written here is the only record.
-        let note = persist(outcome)
-        provenanceNote = note
-        if publishing { lastOutcome = outcome }
+    /// false keeps the settlement off `lastSettlement`, for a call the screen has no state change to make for.
+    private func route(_ outcome: VerificationOutcome, attemptID: UUID, publishing: Bool = true) {
+        // Earlier failures get their retry here, because a settlement is the next command. The new outcome is then
+        // attempted before anything acts on it, but the cart does not wait for it: a store failure only moves the
+        // outcome into the queue and raises `hasUnsavedRecords`.
+        flushUnsavedOutcomes()
+        record(outcome, attemptID: attemptID)
+        if publishing { lastSettlement = VerificationSettlement(outcome) }
 
         switch outcome {
         case let .machineSupported(productID, _):
             finishAttempt()
-            statusMessage = addToCart(productID: productID, source: .barcodeScan, note: note)
+            statusMessage = addToCart(productID: productID, source: .barcodeScan)
         case let .manuallyConfirmed(productID, _, _, _):
             finishAttempt()
-            statusMessage = addToCart(productID: productID, source: .manualCorrection, note: note)
+            statusMessage = addToCart(productID: productID, source: .manualCorrection)
         case let .flagMismatch(productID, _):
             pendingReview = session.pending[productID]
-            statusMessage = withProvenanceNote("Not added yet: the camera saw a different item.", note)
+            statusMessage = "Not added yet: the camera saw a different item."
             refreshExpiryTimer()
         case let .inconclusive(productID, reason):
             pendingReview = session.pending[productID]
-            statusMessage = withProvenanceNote("Not added yet: the camera saw nothing usable (\(Self.describe(reason))).", note)
+            statusMessage = "Not added yet: the camera saw nothing usable (\(Self.describe(reason)))."
             refreshExpiryTimer()
         case .cancelled:
             finishAttempt()
-            statusMessage = withProvenanceNote("Scan cancelled. Nothing was added.", note)
+            statusMessage = "Scan cancelled. Nothing was added."
         }
     }
 
     /// One unit through the cart's writer. The only cart write in this file.
-    private func addToCart(productID: ProductID, source: CartCommandSource, note: String?) -> String {
+    private func addToCart(productID: ProductID, source: CartCommandSource) -> String {
         let result = cartManager.applyCartCommand(.add(productID: productID, quantity: 1, source: source))
         guard result.isPersisted else {
             // The attempt is settled either way; the scan line says why the cart did not change.
             cartManager.cartErrorMessage = result.failureMessage
-            return withProvenanceNote(result.failureMessage, note)
+            return result.failureMessage
         }
-        return withProvenanceNote("Item added to the cart.", note)
+        return "Item added to the cart."
     }
 
     /// The attempt is settled and leaves the screen, whatever settled it.
@@ -231,7 +277,7 @@ final class VerificationCoordinator: ObservableObject {
     private func abandonCurrentAttempt(reason: String, publishing: Bool = true) {
         guard let attempt = currentAttempt else { return }
         do {
-            route(try session.cancel(attempt: attempt, reason: reason), publishing: publishing)
+            route(try session.cancel(attempt: attempt, reason: reason), attemptID: attempt.id, publishing: publishing)
         } catch {
             // The core refuses only an attempt it no longer holds, so there is nothing left to settle.
             print("VERIFICATION WARNING: could not cancel the attempt (\(error)).")
@@ -247,30 +293,42 @@ final class VerificationCoordinator: ObservableObject {
 
     // MARK: - Provenance
 
-    /// The last failure to record an outcome, cleared by the next successful write. Surfaced on the scan message
-    /// and never blocking: the cart still changes when the machine or the operator says it should.
-    private var provenanceNote: String?
-
-    /// Writes the outcome before anything acts on it, so a crash between the write and the cart command leaves
-    /// evidence of the decision. Returns the line to show when the write failed.
-    private func persist(_ outcome: VerificationOutcome) -> String? {
-        guard let modelContext = cartManager.modelContext else {
-            print("VERIFICATION WARNING: no model context, outcome not recorded.")
-            return "Verification record not saved."
+    /// Tries to write one outcome and queues it when the store refuses. Nothing blocks on this: the cart still
+    /// changes when the machine or the operator says it should, and `hasUnsavedRecords` says the row is missing.
+    private func record(_ outcome: VerificationOutcome, attemptID: UUID) {
+        if let failure = write(outcome, attemptID: attemptID) {
+            unsavedOutcomes.append(UnsavedOutcome(attemptID: attemptID, outcome: outcome, reason: failure))
         }
+        hasUnsavedRecords = !unsavedOutcomes.isEmpty
+    }
+
+    /// Writes a row for one outcome. Returns why it could not be written, or nil once the store has the row.
+    private func write(_ outcome: VerificationOutcome, attemptID: UUID) -> String? {
+        guard let modelContext = cartManager.modelContext else { return "the cart has no model context yet" }
         do {
             modelContext.insert(try PersistedVerificationOutcome(outcome: outcome))
             try modelContext.save()
             return nil
         } catch {
-            print("VERIFICATION ERROR: could not record \(outcome.caseName): \(error)")
-            return "Verification record not saved."
+            print("VERIFICATION WARNING: outcome '\(outcome.caseName)' for attempt \(attemptID) not recorded: \(error)")
+            return "\(error)"
         }
     }
 
-    private func withProvenanceNote(_ text: String, _ note: String?) -> String {
-        guard let note else { return text }
-        return "\(text) \(note)"
+    /// Retries every outcome the store refused, keeping the ones that fail again. Called on the next command, when
+    /// the review panel appears and when the app goes to the background: the queue only lives in memory, so those
+    /// are the moments it can still be written.
+    func flushUnsavedOutcomes() {
+        guard !unsavedOutcomes.isEmpty else { return }
+        let waiting = unsavedOutcomes
+        unsavedOutcomes = []
+        for entry in waiting {
+            if let failure = write(entry.outcome, attemptID: entry.attemptID) {
+                print("VERIFICATION WARNING: retry failed for '\(entry.outcome.caseName)': \(failure) (first: \(entry.reason))")
+                unsavedOutcomes.append(entry)
+            }
+        }
+        hasUnsavedRecords = !unsavedOutcomes.isEmpty
     }
 
     // MARK: - Wording

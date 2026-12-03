@@ -10,6 +10,7 @@ import SwiftData
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var connectionManager = CartServer()
     /// The cart is owned here rather than by the cart screen, so its writer exists as soon as a session does. A
     /// phone that establishes during the first pairing, or a cold reconnect, is then sent the cart instead of
@@ -50,6 +51,11 @@ struct ContentView: View {
         .onAppear {
             connectionManager.modelContext = modelContext
             if session == nil { loadSession() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // The provenance queue lives in memory only, so leaving the foreground is the last chance to write it.
+            guard phase != .active else { return }
+            verification.flushUnsavedOutcomes()
         }
     }
 

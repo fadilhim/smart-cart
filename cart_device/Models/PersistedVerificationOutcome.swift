@@ -12,7 +12,11 @@ import SharedLogic
 /// A final resolution leaves `VerificationSession`: the session keeps only the attempts that still owe a
 /// decision, and a settled attempt is dropped (`machineSupported`, `manuallyConfirmed`, `cancelled`) or held for a
 /// human (`flagMismatch`, `inconclusive`, until they decide). So for a final outcome this row is the only record
-/// that the attempt happened, and it is written before the cart is touched.
+/// that the attempt happened.
+///
+/// The row is attempted before the cart acts on the outcome, but it is never a precondition: if the store refuses
+/// the write, `VerificationCoordinator` keeps the outcome in memory and retries it rather than blocking the cart,
+/// and no screen claims the record exists until it does.
 ///
 /// The outcome travels as JSON `Data` rather than as SwiftData properties, so the domain stays free of SwiftData
 /// and the whole decision (product, agreement count, observed labels, the machine read a human overrode, the
