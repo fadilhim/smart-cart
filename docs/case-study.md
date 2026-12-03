@@ -7,6 +7,7 @@
 | Upstream | `soulsiciety/ada_ch4_iot`, Apple Developer Academy CH4 IoT project, iPad cart + iPhone companion |
 | This branch | `feat/reference-implementation`, 37 commits, 44 files, +7892 / -690 against upstream `59d45d2` |
 | Automated evidence | 118 Swift Testing cases in `SharedLogic`, both app targets build clean on iOS 27 simulators |
+| Command channel | Phone sends commands, cart applies and answers, reviewed and approved; no phone UI drives it yet |
 | Hardware evidence | **none** |
 | Verdict | Foundation is defensible. It is not a product, and it has not run on two devices |
 
@@ -137,6 +138,9 @@ What they do not prove: anything about Network framework, Keychain, SwiftData mi
 5. **One session per cart, one phone per cart.** No multi-session or multi-cart model; `PersistedCartLine.productID` is unique across rows.
 6. **The projection rule is social.** One writer by convention and review, not by construction.
 7. **A camera label must map to a catalog product.** Unresolvable legacy rows block commands until a human resets the cart.
+8. **Quarantine is not tamper-proof.** A quarantined record is ignored by filename, so renaming one to a canonical pending name would load it again. That is outside the threat model, but the filename is not validated against its payload.
+9. **Existence checks conflate failure with absence.** A metadata lookup that fails after a successful rename is not distinguished from a confirmed not-found, so the narrowest filesystem fault could still allow a replacement.
+10. **Evidence files are bounded best-effort.** Pruning runs at load, not at save, and removal failures are ignored, so the two-file bound can be exceeded.
 
 ## What I would do next, in order
 
