@@ -55,6 +55,16 @@ public enum PricingRule: Codable, Equatable, Sendable {
             return productID
         }
     }
+
+    /// How many units a line must hold before this rule applies, whichever case it is.
+    public var minimumQuantity: Int {
+        switch self {
+        case let .buyQuantityPercentOff(_, minimumQuantity, _):
+            return minimumQuantity
+        case let .buyQuantityFixedOff(_, minimumQuantity, _):
+            return minimumQuantity
+        }
+    }
 }
 
 /// The promotions in force, in the order the caller listed them. Rules are validated once on the way in, so
@@ -236,6 +246,97 @@ public func price(_ cart: Cart, catalog: Catalog, policy: PricingPolicy) throws 
     }
 
     return try CartPricing(lines: lines)
+}
+
+// MARK: - Promotion hints
+
+/// A promotion the cart is one step away from: how many more units of one product earn a discount, and how much that
+/// discount is worth. Advice for a screen, not a price: nothing here changes what the cart costs.
+public struct PromoHint: Equatable, Sendable {
+    public let productID: ProductID
+    /// Units still needed to reach the rule's threshold. Always at least one.
+    public let additionalUnitsRequired: Int
+    /// The discount the line would earn at that quantity, in money rather than percent: what the shopper saves
+    /// against the list price of those units.
+    public let projectedDiscount: Money
+
+    public init(productID: ProductID, additionalUnitsRequired: Int, projectedDiscount: Money) {
+        self.productID = productID
+        self.additionalUnitsRequired = additionalUnitsRequired
+        self.projectedDiscount = projectedDiscount
+    }
+}
+
+/// The promotions `cart` is one step short of, largest saving first.
+///
+/// A hint is only offered for a line that earns nothing today and holds fewer units than a rule for its product asks
+/// for, and it is worth the discount the line would receive at that rule's threshold. The projection is priced by the
+/// same rule evaluation a real line gets, so the best rule for the projected quantity is the one credited. A line
+/// already earning a discount has nothing left to be told, and a hint worth nothing is not reported.
+///
+/// The order is total and independent of policy order or dictionary iteration: largest `projectedDiscount` first,
+/// then `productID.rawValue` ascending.
+///
+/// Throws `.unknownProduct` when a line has left the catalog and `.arithmeticOverflow` when pricing the projected
+/// quantity does not fit in `Int`, which are the failures `price` already reports.
+public func promoHints(for cart: Cart, catalog: Catalog, policy: PricingPolicy) throws -> [PromoHint] {
+    var hints: [PromoHint] = []
+    hints.reserveCapacity(cart.lines.count)
+
+    for line in cart.lines {
+        guard let product = catalog.product(for: line.productID) else {
+            throw PricingError.unknownProduct
+        }
+        let subtotal = try checked { try product.unitPrice.multiplied(by: line.quantity) }
+        // A line that already earns something is not short of a promotion.
+        guard try discount(for: line, subtotal: subtotal, policy: policy).amount == 0 else { continue }
+        guard let hint = try bestHint(for: line, unitPrice: product.unitPrice, policy: policy) else { continue }
+        hints.append(hint)
+    }
+
+    return hints.sorted {
+        $0.projectedDiscount.amount != $1.projectedDiscount.amount
+            ? $0.projectedDiscount.amount > $1.projectedDiscount.amount
+            : $0.productID.rawValue < $1.productID.rawValue
+    }
+}
+
+/// The one promotion a line is closest to, or nil when no rule for its product asks for more units than the line
+/// holds.
+///
+/// Each such rule is projected on its own: the line priced as if it held that rule's threshold, then discounted the
+/// way a real line at that quantity would be. The candidate worth the most wins, and of two worth the same the one
+/// asking for fewer units does, so the answer never depends on which rule the policy listed first.
+private func bestHint(for line: CartLine, unitPrice: Money, policy: PricingPolicy) throws -> PromoHint? {
+    var best: PromoHint?
+    for rule in policy.rules where rule.productID == line.productID {
+        let minimumQuantity = rule.minimumQuantity
+        guard minimumQuantity > line.quantity else { continue }
+        let projectedSubtotal = try checked { try unitPrice.multiplied(by: minimumQuantity) }
+        let projectedDiscount = try discount(
+            for: CartLine(productID: line.productID, quantity: minimumQuantity),
+            subtotal: projectedSubtotal,
+            policy: policy
+        )
+        // Nothing saved is not worth telling the shopper about.
+        guard projectedDiscount.amount > 0 else { continue }
+        let candidate = PromoHint(
+            productID: line.productID,
+            additionalUnitsRequired: minimumQuantity - line.quantity,
+            projectedDiscount: projectedDiscount
+        )
+        if isWorthMore(candidate, than: best) { best = candidate }
+    }
+    return best
+}
+
+/// Whether one hint is a better thing to show than another: more money first, then the shorter ask.
+private func isWorthMore(_ candidate: PromoHint, than current: PromoHint?) -> Bool {
+    guard let current else { return true }
+    guard candidate.projectedDiscount.amount == current.projectedDiscount.amount else {
+        return candidate.projectedDiscount.amount > current.projectedDiscount.amount
+    }
+    return candidate.additionalUnitsRequired < current.additionalUnitsRequired
 }
 
 // MARK: - Rule evaluation
