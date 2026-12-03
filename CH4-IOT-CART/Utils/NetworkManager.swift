@@ -23,15 +23,15 @@ final class CompanionClient: ObservableObject {
     /// The cart's last published state. The cart sends it right after every establishment, so a reconnect
     /// shows the cart without waiting for the next change.
     @Published private(set) var cartSnapshot: CartSnapshot?
-    /// Why the last change did not take: the cart's refusal, or the phone's own refusal to send it. The scanner
-    /// shows it and clears it.
+    /// Where the last change stands: the cart's refusal, or the phone's own refusal to send it. The scanner shows it
+    /// and clears it.
     @Published private(set) var commandError: String?
     /// The typed reason the last send never reached the cart, so a screen can branch without parsing `commandError`.
     /// Nil once a command goes out.
     @Published private(set) var commandSendError: CartCommandSendError?
-    /// The command the cart is answering, so a screen can show progress and so a second command is refused rather
-    /// than queued behind it.
-    @Published private(set) var inFlightCommandID: UUID?
+    /// What the phone is still waiting on for this cart, so a screen can show progress and so a second command is
+    /// refused rather than queued behind it. Cleared once the cart settles the command.
+    @Published private(set) var commandProgress: CartCommandProgress?
 
     var browser: NWBrowser?
     var connection: NWConnection?
@@ -54,10 +54,21 @@ final class CompanionClient: ObservableObject {
     private var hello: CartHello?
     private var phoneToCart: CartAuthenticatedStream?
     private var cartToPhone: CartAuthenticatedStream?
-    /// The last command put on the wire, kept whole (its id and its `expectedRevision`) so a retry reuses both. A
+    /// A command that was sealed and sent, with the cart and session it went to. The origin is part of the record
+    /// because a retry is only meaningful in the connection the command was sent on: the same id in another cart's
+    /// journal is a different command, and the same id in another session has no receipt to answer it.
+    private struct SentCommand {
+        let command: CartCommand
+        let cartPeerID: UUID
+        let sessionID: UUID
+        /// True while the phone cannot say whether the cart applied it.
+        var isUnresolved: Bool
+    }
+
+    /// The last command put on the wire, kept whole so a retry reuses its id, its `expectedRevision` and its origin. A
     /// different command with the same id is refused by the cart as different content, so a retry has to be
     /// byte-for-byte the command it retries.
-    private var lastCommand: CartCommand?
+    private var lastCommand: SentCommand?
     /// The credential this attempt wrote, and what it replaced, kept until the attempt settles so a
     /// rollback is all or nothing. Also records whether the hello went out, because a hello that may
     /// have reached the cart means the cart may have committed.
@@ -295,21 +306,48 @@ final class CompanionClient: ObservableObject {
         }
     }
 
-    /// Applies the cart's answer to the command the phone sent. `.applied` and `.duplicate` both mean the cart holds
-    /// the change exactly once, so both clear the error; a rejection is shown and is never retried here, because a
-    /// retry is the shopper's decision.
+    /// Applies the cart's answer to the command the phone sent. Only the id the phone is waiting on settles anything.
+    ///
+    /// `.applied` and `.duplicate` both mean the cart holds the change exactly once, and `.rejected` means it holds none
+    /// of it because the cart refused it: all three settle the command, so a fresh change is allowed again.
+    /// `.unavailable` does not, because the cart may have applied the change and only failed to read its own cart
+    /// afterwards. That command stays unresolved, and only a retry of the same id can say which it was.
     private func receive(_ result: CartCommandResultMessage) {
         if let snapshot = result.snapshot { cartSnapshot = snapshot }
-        if inFlightCommandID == result.commandID { inFlightCommandID = nil }
+        guard let sent = lastCommand, result.commandID == sent.command.id else { return }
         switch result.outcome {
         case .applied, .duplicate:
+            settle(unresolved: false)
             commandError = nil
             commandSendError = nil
         case .rejected(let reason):
+            settle(unresolved: false)
             commandError = reason.shopperMessage
         case .unavailable:
-            commandError = "The cart could not apply that change. Try again."
+            settle(unresolved: true)
+            commandError = "The cart could not confirm that change. Retry it to find out whether it took."
         }
+    }
+
+    /// Settles the last command. `unresolved` keeps it as the one thing this cart owes an answer for: the cart may or
+    /// may not hold the change, so a fresh command stays refused until a retry of this same id settles it.
+    private func settle(unresolved: Bool) {
+        guard let sent = lastCommand else {
+            commandProgress = nil
+            return
+        }
+        lastCommand?.isUnresolved = unresolved
+        commandProgress = unresolved ? .unresolved(commandID: sent.command.id) : nil
+    }
+
+    /// Re-derives what this connection owes the cart. A command retained from another cart or another session is kept
+    /// only so a retry of it can be refused with the reason; this connection owes nothing for it.
+    private func refreshCommandProgress() {
+        guard let lastCommand, let cart = connectedCart, wasSentHere(lastCommand, to: cart) else {
+            commandProgress = nil
+            return
+        }
+        commandProgress = lastCommand.isUnresolved ? .unresolved(commandID: lastCommand.command.id) : nil
     }
 
     // MARK: - Handshake state
@@ -366,6 +404,9 @@ final class CompanionClient: ObservableObject {
         // connection showed is stale from here on.
         cartSnapshot = nil
         isConnected = true
+        // A command whose result went missing on an earlier connection still has to be settled here, but only if this
+        // is the same cart and session it was sent to; otherwise it belongs to a cart this connection is not.
+        refreshCommandProgress()
     }
 
     /// Settles a provisional write before the attempt state is cleared. A standalone failure can be
@@ -400,33 +441,59 @@ final class CompanionClient: ObservableObject {
 
     // MARK: - Sending
 
+    /// The cart and session this connection authenticated itself as: the challenge it answered, whose session id and
+    /// salts the ack's proof signs, and whose cart id the phone matched against the cart it meant to reach. Nil before
+    /// the handshake finishes.
+    private var connectedCart: (peerID: UUID, sessionID: UUID)? {
+        guard isConnected, let challenge else { return nil }
+        return (challenge.cartPeerID, challenge.sessionID)
+    }
+
+    /// True when `sent` went to the cart and session this connection is talking to.
+    private func wasSentHere(_ sent: SentCommand, to cart: (peerID: UUID, sessionID: UUID)) -> Bool {
+        sent.cartPeerID == cart.peerID && sent.sessionID == cart.sessionID
+    }
+
     /// Sends one change to the cart on the sealed channel.
     ///
     /// `expectedRevision` comes from the last snapshot the cart published, because the cart refuses a command built
     /// against a cart it has moved past. Returns the id of the command now in flight, or nil when the phone refused
     /// to send it: `commandError` and `commandSendError` then say why. Nothing is queued, so a second command is
-    /// refused outright while one awaits its result rather than racing it over one revision.
+    /// refused while one awaits its result, and a fresh command is refused while this cart may already hold the last
+    /// one.
     @discardableResult
     func send(_ kind: CartCommandKind) -> UUID? {
+        guard let cart = connectedCart else { return refuse(.notConnected) }
         guard let snapshot = cartSnapshot else { return refuse(.noSnapshot) }
-        return transmit(CartCommand(expectedRevision: snapshot.revision, kind: kind))
+        if let lastCommand, lastCommand.isUnresolved, wasSentHere(lastCommand, to: cart) {
+            return refuse(.unresolvedCommand(commandID: lastCommand.command.id))
+        }
+        return transmit(CartCommand(expectedRevision: snapshot.revision, kind: kind), to: cart)
     }
 
-    /// Sends the last command again, with the id and `expectedRevision` it already carried. A command the cart applied
-    /// but never answered comes back as `.duplicate` with the receipt it already has, so retrying can never apply the
-    /// change twice. Only a shopper's action calls this, and only after a result went missing: a command the cart
-    /// refused stays refused, and the fix is a fresh `send` with the revision the rejection brought back.
+    /// Sends the last command again, with the id and `expectedRevision` it already carried. This is the only way to
+    /// settle a command whose result went missing: the cart answers it from its journal with `.duplicate` and the
+    /// receipt it already has instead of applying the change twice, or applies it now if it never landed. Only a
+    /// shopper's action calls this, and it is refused when the last command went to another cart or another session,
+    /// where its id means nothing and retrying it could apply it to a cart it never belonged to.
     @discardableResult
     func retryLastCommand() -> UUID? {
+        guard let cart = connectedCart else { return refuse(.notConnected) }
         guard let lastCommand else { return refuse(.noCommandToRetry) }
-        return transmit(lastCommand)
+        guard lastCommand.cartPeerID == cart.peerID else {
+            return refuse(.commandSentToAnotherCart(cartPeerID: lastCommand.cartPeerID))
+        }
+        guard lastCommand.sessionID == cart.sessionID else {
+            return refuse(.commandSentInAnotherSession(sessionID: lastCommand.sessionID))
+        }
+        return transmit(lastCommand.command, to: cart)
     }
 
     /// Seals one command with the phone's stream and puts it on the wire. The stream only advances on success, so a
     /// failed seal leaves the counter where it was and the next send is still ordered.
-    private func transmit(_ command: CartCommand) -> UUID? {
-        if let inFlightCommandID { return refuse(.commandInFlight(commandID: inFlightCommandID)) }
-        guard isConnected, let connection, var stream = phoneToCart else { return refuse(.notConnected) }
+    private func transmit(_ command: CartCommand, to cart: (peerID: UUID, sessionID: UUID)) -> UUID? {
+        if case .awaitingResult(let commandID) = commandProgress { return refuse(.commandInFlight(commandID: commandID)) }
+        guard let connection, var stream = phoneToCart else { return refuse(.notConnected) }
         guard let plaintext = try? CartMessageFraming.encode(.command(command)),
               let sealed = try? stream.seal(plaintext),
               let frame = try? CartSealedFraming.encode(sealed) else { return refuse(.notConnected) }
@@ -434,8 +501,8 @@ final class CompanionClient: ObservableObject {
         connection.send(content: frame, completion: .contentProcessed { error in
             if let error { print("Companion command send failed: \(error)") }
         })
-        lastCommand = command
-        inFlightCommandID = command.id
+        lastCommand = SentCommand(command: command, cartPeerID: cart.peerID, sessionID: cart.sessionID, isUnresolved: false)
+        commandProgress = .awaitingResult(commandID: command.id)
         commandError = nil
         commandSendError = nil
         return command.id
@@ -487,12 +554,24 @@ final class CompanionClient: ObservableObject {
         invitation = nil
         attemptCartPeerID = nil
         cartSnapshot = nil
-        // A result can no longer arrive for the command that was in flight, so it stops blocking new sends. The
-        // command itself is kept: after a reconnect a retry of it still gets the cart's original answer.
-        inFlightCommandID = nil
+        // A result can no longer arrive on this connection, so a command that was awaiting one becomes unresolved
+        // rather than failed: the cart may have applied it and only the answer was lost. The command itself is kept,
+        // so a same-id retry after a reconnect still gets the cart's original answer.
+        if case .awaitingResult = commandProgress { settle(unresolved: true) }
         isConnected = false
         if let message { pairingError = message }
     }
+}
+
+/// Where the last command the phone sent stands, for a screen that shows progress and for the guards that keep two
+/// commands off one cart revision.
+enum CartCommandProgress: Equatable {
+    /// Sealed and on the wire, waiting for the cart's answer.
+    case awaitingResult(commandID: UUID)
+    /// The cart may or may not hold the change: the result never arrived, or the cart could not read its own cart after
+    /// attempting it. A fresh command stays refused while this one is open, because it would be applied on top of a
+    /// cart whose contents are unknown; only a retry of this same command id settles it.
+    case unresolved(commandID: UUID)
 }
 
 /// Why the phone refused to put a command on the wire. These are local refusals: nothing was sealed, so the cart
@@ -502,6 +581,13 @@ enum CartCommandSendError: Error, Equatable {
     case noSnapshot
     /// Another command is awaiting its result. Sending a second one would race two commands over one revision.
     case commandInFlight(commandID: UUID)
+    /// An earlier command may or may not be in the cart, so sending a fresh one would build on an unknown cart. Retry
+    /// that command instead, which settles it as applied, duplicate or rejected.
+    case unresolvedCommand(commandID: UUID)
+    /// The retained command was sent to another cart, where retrying it could apply it to the wrong cart.
+    case commandSentToAnotherCart(cartPeerID: UUID)
+    /// The retained command was sent in another session, so this cart holds no receipt to answer it with.
+    case commandSentInAnotherSession(sessionID: UUID)
     /// The sealed channel is gone.
     case notConnected
     /// No command was sent on this connection, so there is nothing to retry.
@@ -511,6 +597,9 @@ enum CartCommandSendError: Error, Equatable {
         switch self {
         case .noSnapshot: "The cart has not sent its contents yet. Try again in a moment."
         case .commandInFlight: "The cart is still answering the last change."
+        case .unresolvedCommand: "The cart may not have applied the last change. Retry it to find out."
+        case .commandSentToAnotherCart: "The last change was sent to another cart."
+        case .commandSentInAnotherSession: "The last change was sent in an earlier session."
         case .notConnected: "The cart is not connected."
         case .noCommandToRetry: "There is no change to retry."
         }
