@@ -229,7 +229,8 @@ final class CartCommandService {
 
     // MARK: - Reads
 
-    /// The persisted cart as the phone sees it: lines in first-added order plus the revision.
+    /// The persisted cart as the phone sees it: lines in first-added order, the revision they belong to, and what the
+    /// cart costs.
     ///
     /// Throws when the cart cannot be read or must not be commanded, because an empty answer would be
     /// indistinguishable from an empty cart and a caller that clears the cart line by line would report success on
