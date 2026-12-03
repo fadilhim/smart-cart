@@ -19,6 +19,7 @@ struct HomeScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var connectionManager: CartServer
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
+    @Query private var catalogRows: [ProductDefinition]
     @State private var scanPhase: ScanPhase = .scanningBarcode
     @EnvironmentObject private var cartManager: CartManager
     @EnvironmentObject private var verification: VerificationCoordinator
@@ -150,7 +151,10 @@ struct HomeScreen: View {
                             } else if cartItems.isEmpty {
                                 emptyCartView
                             } else {
-                                CartListView(cartManager: cartManager)
+                                VStack(spacing: 0) {
+                                    RecommendationsSection(recommendations: sampleRecommendations)
+                                    CartListView(cartManager: cartManager)
+                                }
                             }
                         }
                     }
@@ -214,6 +218,27 @@ struct HomeScreen: View {
         }
     }
     
+    /// Demo recommendations for the cart's current lines. Read-only: nothing here reaches the cart, storage or a
+    /// snapshot, so the strip can never change what the cashier scanned.
+    private var sampleRecommendations: [Recommendation] {
+        guard let catalog else { return [] }
+        return SampleRecommendationProvider().recommendations(for: cartManager.cartLines, catalog: catalog)
+    }
+
+    /// The seeded catalog, for naming a suggestion. A catalog that cannot be built (a duplicated barcode, a price
+    /// that is not a rupiah amount) costs the strip rather than the cart screen.
+    private var catalog: Catalog? {
+        let products = catalogRows.compactMap { row -> CatalogProduct? in
+            guard row.price.isFinite, row.price >= 0, row.price <= 1_000_000_000_000_000 else { return nil }
+            return CatalogProduct(
+                productID: ProductID(row.barcode),
+                displayName: row.name,
+                unitPrice: Money(amount: Int(row.price.rounded()))
+            )
+        }
+        return try? Catalog(products: products)
+    }
+
     private var scannerPlaceholder: some View {
         RoundedRectangle(cornerRadius: 10)
             .fill(Color.white.opacity(0.18))

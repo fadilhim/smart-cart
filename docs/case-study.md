@@ -123,7 +123,7 @@ What they do not prove: anything about Network framework, Keychain, SwiftData mi
 ## Deliberately not implemented
 
 - **Phone commands have no UI.** The channel is implemented and tested; no screen sends one yet.
-- **Recommendations.** The Apriori demo was fed by the deleted heuristic. `AprioriEngine`, `RecommendationsSection` and `RecommendationCard` are now unreferenced but still compiled.
+- **Real recommendations.** What ships is demo output: `AprioriEngine` trained on ten hand-written baskets and fed from the live cart lines, labelled "Sample recommendations, demo data" in the interface. No model, no personalisation, nothing persisted, and it never appears in a snapshot.
 - **Payment, cashier assignment, login, receipts.** Mock or sample data, unchanged, and not wired to the new cart authority.
 - **Promotion rules.** Hardcoded by product name in `CartListView`.
 - **Shopping list and language sync.** Removed with the unauthenticated transport, not yet rebuilt on the command channel.
@@ -146,9 +146,8 @@ What they do not prove: anything about Network framework, Keychain, SwiftData mi
 
 1. **Run it on two devices** and record the three results above, pass or fail.
 2. **Add a test target for the phone** and the store, with an injectable base directory. Every late finding lived there.
-3. **Decide recommendations:** reinstate as clearly-marked demo data off real cart lines, or delete the dead files.
-4. **Move promotions into the domain** or remove them, so the panel and the cart agree on money.
-5. **Wire one phone affordance** to the command channel, most likely remove-item, so the channel has a user-facing purpose.
+3. **Move promotions into the domain** or remove them, so the panel and the cart agree on money.
+4. **Wire one phone affordance** to the command channel, most likely remove-item, so the channel has a user-facing purpose.
 
 ## Reproduce
 
