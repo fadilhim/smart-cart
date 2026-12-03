@@ -8,6 +8,7 @@
 import SwiftUI
 import VisionKit
 import SwiftData
+import SharedLogic
 
 struct QRScannerViewTemp: View {
     @Environment(\.modelContext) private var modelContext
@@ -17,10 +18,11 @@ struct QRScannerViewTemp: View {
     var body: some View {
         ZStack {
             DataScannerView(recognizedItems: $isScanning) { code in
-                print("Scanned QR: \(code)")
-                
-                companion.startBrowsing(for: code)
-                
+                guard let invitation = PairingInvitation.decode(fromQRCode: code) else {
+                    isScanning = true
+                    return
+                }
+                companion.startPairing(with: invitation)
                 isScanning = false
             }
             

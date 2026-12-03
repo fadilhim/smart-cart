@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import SharedLogic
 
 private enum ScanPhase {
     case scanningBarcode
@@ -16,9 +17,11 @@ private enum ScanPhase {
 struct HomeScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var connectionManager: CartServer
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
     @State private var scanPhase: ScanPhase = .scanningBarcode
-    @StateObject private var cartManager = CartManager()
+    @EnvironmentObject private var cartManager: CartManager
+    @EnvironmentObject private var verification: VerificationCoordinator
     @StateObject private var productDetector = ProductDetector()
     @State private var scannedCode = ""
     @State private var scanMessage = "Scan the item barcode"
@@ -92,6 +95,17 @@ struct HomeScreen: View {
                                 .padding(.horizontal, 24)
                                 .padding(.bottom, 20)
                             
+                            if let unsavedRecords = verification.unsavedRecordsMessage {
+                                // Persistent on purpose: it stays until the row is actually in the store, and it
+                                // names what is missing rather than promising what did not happen.
+                                Text(unsavedRecords)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.accent)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 24)
+                                    .padding(.bottom, 20)
+                            }
+                            
                             Spacer()
                             
                             HStack(spacing: 16) {
@@ -130,7 +144,10 @@ struct HomeScreen: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .ignoresSafeArea()
                             
-                            if cartItems.isEmpty {
+                            if let review = verification.pendingReview {
+                                // The decision replaces the cart list until the attempt is settled.
+                                reviewPanel(for: review)
+                            } else if cartItems.isEmpty {
                                 emptyCartView
                             } else {
                                 CartListView(cartManager: cartManager)
@@ -149,24 +166,51 @@ struct HomeScreen: View {
         }
        
         .onAppear {
+            // The cart's writer and its phone wiring are attached with the session, before this screen exists.
             DataService.seedDatabase(context: modelContext)
-            cartManager.modelContext = modelContext
             resetHomeSessionIfNeeded()
         }
         .onChange(of: scannedCode) { _, code in
             guard !code.isEmpty, scanPhase == .scanningBarcode, !cartManager.isRemovingItem else { return }
             processScannedBarcode(code)
         }
-        .onChange(of: cartManager.verificationSuccess) { _, success in
-            guard success else { return }
+        .onChange(of: cartManager.cartErrorMessage) { _, message in
+            guard let message else { return }
 
-            productDetector.stopScanning()
-
-            scannedCode = ""
+            // The cart refused or could not store the change: say why on the line the scanner already uses, and
+            // put the scanner back so the item can be scanned again.
             scanPhase = .scanningBarcode
-            scanMessage = "Item verified. Scan the next item."
+            scanMessage = message
+            cartManager.cartErrorMessage = nil
+        }
+        .onChange(of: verification.statusMessage) { _, message in
+            // The coordinator owns the wording for a scan in progress, including "not added yet" while an item
+            // waits for review.
+            guard scanPhase == .validatingItem else { return }
+            scanMessage = message
+        }
+        .onChange(of: verification.lastSettlement) { _, settlement in
+            // A settlement, not the outcome: two machine-supported scans of the same product carry equal outcomes
+            // and only the identity of this event can tell them apart.
+            guard let settlement else { return }
 
-            cartManager.verificationSuccess = false
+            switch settlement.outcome {
+            case .machineSupported, .manuallyConfirmed, .cancelled:
+                // Settled and off the screen: the barcode scanner comes back for the next item.
+                productDetector.stopScanning()
+                scannedCode = ""
+                scanPhase = .scanningBarcode
+                scanMessage = verification.statusMessage
+            case .flagMismatch, .inconclusive:
+                // Waiting for a human. The camera keeps running so Retry has something to retry.
+                break
+            }
+        }
+        .onChange(of: verification.pendingReview) { _, review in
+            // The panel replaces the cart list, and with it the removal dialog and its state. Clearing the flag is
+            // what keeps the scanner from coming back paused once the review is settled.
+            guard review != nil else { return }
+            cartManager.isRemovingItem = false
         }
     }
     
@@ -252,6 +296,157 @@ struct HomeScreen: View {
         .ignoresSafeArea(edges: .bottom)
     }
     
+    /// The review panel: a right-column takeover shown while an attempt needs a human decision. A review-required
+    /// attempt has not touched the cart, so this panel is the only place the item can be added from.
+    private func reviewPanel(for attempt: VerificationAttempt) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Needs review")
+                .font(.caption.weight(.bold))
+                .textCase(.uppercase)
+                .foregroundStyle(Color.accent)
+                .padding(.top, 24)
+            
+            Text(reviewClaim(for: attempt))
+                .font(.title2.weight(.bold))
+                .foregroundStyle(Color.text)
+                .padding(.top, 6)
+            
+            if let name = productName(for: attempt.productID) {
+                Text("Scanned: \(name)")
+                    .font(.body)
+                    .foregroundStyle(Color.text)
+                    .padding(.top, 4)
+            }
+            
+            Text(reviewEvidence(for: attempt))
+                .font(.subheadline)
+                .foregroundStyle(Color.gray)
+                .padding(.top, 10)
+            
+            Button {
+                restartRearCamera()
+                verification.retryCamera()
+            } label: {
+                panelButtonLabel("Retry camera", foreground: .white, fill: Color.primaryGreen)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 18)
+            
+            Button {
+                verification.confirmManually()
+            } label: {
+                panelButtonLabel("Confirm manually", foreground: Color.accent)
+                    .overlay(Capsule().stroke(Color.accent, lineWidth: 1.5))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+            
+            HStack(spacing: 20) {
+                Button("Rescan item") {
+                    verification.cancel(reason: "rescanned the item")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.text)
+                
+                Button("Cancel") {
+                    verification.cancel(reason: "cancelled at review")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.gray)
+            }
+            .font(.body.weight(.medium))
+            .padding(.top, 14)
+            
+            Spacer()
+            
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .lastTextBaseline) {
+                    Text("Subtotal")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(Color.text)
+                    
+                    Spacer()
+                    
+                    Text(formattedRupiah(cartSubtotal))
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Color.primaryGreen)
+                }
+                
+                Text("Promotions apply at checkout")
+                    .font(.caption)
+                    .foregroundStyle(Color.gray)
+            }
+            .padding(.vertical, 24)
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .onAppear {
+            // Panel appearance is one of the moments unsaved provenance gets another chance.
+            verification.flushUnsavedOutcomes()
+        }
+    }
+    
+    private func panelButtonLabel(_ title: String, foreground: Color, fill: Color = .clear) -> some View {
+        Text(title)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(fill, in: Capsule())
+    }
+    
+    /// The catalog name of the item under review, read from the scan that opened the attempt rather than from
+    /// screen state, so the panel still names it when the screen is rebuilt (a reconnect, for example).
+    private func productName(for productID: ProductID) -> String? {
+        let barcode = productID.rawValue
+        let descriptor = FetchDescriptor<ProductDefinition>(predicate: #Predicate { $0.barcode == barcode })
+        return try? modelContext.fetch(descriptor).first?.name
+    }
+    
+    /// What the machine read that needs a human. Timeouts and thin evidence share one wording because both mean
+    /// the camera did not vouch for anything.
+    private func reviewClaim(for attempt: VerificationAttempt) -> String {
+        switch attempt.resolution {
+        case .flagMismatch: "Camera saw a different item"
+        case .inconclusive: "Camera saw nothing usable"
+        case .machineSupported, .manuallyConfirmed, .cancelled, nil: "Item needs review"
+        }
+    }
+    
+    /// One line of the machine's own evidence: the labels it named, their best score, how often it saw them. Only
+    /// observations the policy counts as confident are shown, so the line explains the decision it sits under.
+    private func reviewEvidence(for attempt: VerificationAttempt) -> String {
+        let counted = attempt.observations.filter { $0.confidence >= verification.policy.minimumConfidence }
+        guard !counted.isEmpty else { return "no matching evidence" }
+        
+        let labels = Dictionary(grouping: counted, by: \.label)
+            .compactMap { label, observations -> (label: String, best: Double, count: Int)? in
+                guard let best = observations.map(\.confidence).max() else { return nil }
+                return (label, best, observations.count)
+            }
+            .sorted { $0.best > $1.best }
+            .prefix(2)
+            .map { "\($0.label) \(String(format: "%.2f", $0.best))\($0.count > 1 ? " x\($0.count)" : "")" }
+        
+        return labels.joined(separator: ", ")
+    }
+    
+    /// The cart's undiscounted sum. The panel says `Subtotal` and names where promotions apply, because
+    /// `CartListView` shows a promotion-adjusted total and this figure must not pass for it.
+    private var cartSubtotal: Double {
+        cartItems.reduce(0) { $0 + $1.price * Double($1.quantity) }
+    }
+    
+    private func formattedRupiah(_ amount: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = "."
+        formatter.decimalSeparator = ","
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return "Rp \(formatter.string(from: NSNumber(value: amount)) ?? "0,00")"
+    }
+    
     private func resetHomeSessionIfNeeded() {
         guard !didResetHomeSession else { return }
         didResetHomeSession = true
@@ -262,38 +457,43 @@ struct HomeScreen: View {
         scanPhase = .scanningBarcode
         scanMessage = "Scan the item barcode"
         
-        do {
-            let descriptor = FetchDescriptor<GroceryItem>()
-            let items = try modelContext.fetch(descriptor)
-            items.forEach { modelContext.delete($0) }
-            try modelContext.save()
-            print("Home session reset. Cleared \(items.count) cart items.")
-        } catch {
-            print("Failed to reset home session: \(error)")
-        }
+        resumeAttemptIfNeeded()
+    }
+    
+    /// This screen can be rebuilt (a disconnect and reconnect, for example) while the coordinator still holds an
+    /// attempt. Land back on the item instead of on the barcode scanner, with the camera running: otherwise the
+    /// review is unreachable and Retry has no camera behind it.
+    private func resumeAttemptIfNeeded() {
+        guard verification.isAttemptActive else { return }
+        scanPhase = .validatingItem
+        scanMessage = verification.statusMessage
+        restartRearCamera()
+    }
+    
+    /// Wires the detector to the coordinator and asks it to run. The detector serialises configuration and the
+    /// running state itself, so asking again is safe and cannot race a stop that was requested first.
+    private func restartRearCamera() {
+        productDetector.verificationCoordinator = verification
+        productDetector.startScanning()
     }
     
     private func processScannedBarcode(_ barcode: String) {
-        let result = cartManager.registerScan(barcode: barcode)
-
-        switch result {
-        case .matched(let product):
+        switch cartManager.registerScan(barcode: barcode) {
+        case .success(let product):
             scanMessage = "Now place \(product.name) in the cart"
             scanPhase = .validatingItem
 
-            productDetector.cartManager = cartManager
-            productDetector.startScanning()
+            restartRearCamera()
+            verification.begin(productID: ProductID(product.barcode), expectedLabel: product.aiLabel)
 
-        case .notFound(let barcode):
+        case .failure(.notFound(let barcode)):
             scanMessage = "Barcode not found: \(barcode)"
 
-        case .missingContext:
+        case .failure(.cartNotReady):
             scanMessage = "Cart is not ready yet"
 
-        case .failed(let error):
-            scanMessage = "Failed to verify item: \(error.localizedDescription)"
-        case .notInCart(_):
-            scanMessage = "Item not in cart"
+        case .failure(.readFailed(let error)):
+            scanMessage = "Could not read the catalog: \(error.localizedDescription)"
         }
     }
 }
