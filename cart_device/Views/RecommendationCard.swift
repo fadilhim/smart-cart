@@ -2,37 +2,28 @@
 //  RecommendationCard.swift
 //  CH4-IOT-CART
 //
-//  Created by kiki on 03/07/26.
-//
 
 import SwiftUI
 
+/// One sample suggestion: the product's name and the engine's confidence, in the app's own palette. Static on
+/// purpose, since tapping a suggestion has nowhere to go yet.
 struct RecommendationCard: View {
     let name: String
     let confidence: Double
 
     var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: "sparkles")
-                .font(.title)
-                .foregroundColor(.yellow)
-
+        VStack(alignment: .leading, spacing: 4) {
             Text(name)
-                .font(.caption)
-                .fontWeight(.bold)
-                .multilineTextAlignment(.center)
-                .frame(width: 80)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.text)
+                .multilineTextAlignment(.leading)
 
-            Text("\(Int(confidence * 100))% match")
-                .font(.caption2)
-                .foregroundColor(.gray)
+            Text("\(Int((confidence * 100).rounded()))% match")
+                .font(.caption)
+                .foregroundStyle(Color.secondaryText)
         }
-        .padding(10)
-        .background(Color.purple.opacity(0.1))
-        .cornerRadius(10)
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.purple.opacity(0.3), lineWidth: 1)
-        )
+        .frame(width: 132, alignment: .leading)
+        .padding(12)
+        .background(Color.background, in: RoundedRectangle(cornerRadius: 10))
     }
 }

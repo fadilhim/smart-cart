@@ -1,32 +1,36 @@
 //
-//  Untitled.swift
+//  RecommendationsSection.swift
 //  CH4-IOT-CART
-//
-//  Created by kiki on 03/07/26.
 //
 
 import SwiftUI
 
+/// The sample recommendation strip shown with the cart list. The label says what the strip is: demo output,
+/// not a trained model. Nothing in it is tappable, because there is no destination behind a card yet.
 struct RecommendationsSection: View {
-    let recommendations: [(name: String, aiLabel: String, confidence: Double)]
+    let recommendations: [Recommendation]
 
     var body: some View {
         if !recommendations.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("✨ Recommended for you")
-                    .font(.headline)
-                    .foregroundColor(.purple)
+                Text("Sample recommendations, demo data")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.text)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(recommendations, id: \.aiLabel) { rec in
-                            RecommendationCard(name: rec.name, confidence: rec.confidence)
+                        ForEach(recommendations) { recommendation in
+                            RecommendationCard(
+                                name: recommendation.displayName,
+                                confidence: recommendation.confidence
+                            )
                         }
                     }
-                    .padding(.vertical, 5)
                 }
             }
-            .padding(.horizontal)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 40)
+            .padding(.top, 20)
         }
     }
 }

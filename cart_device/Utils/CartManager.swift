@@ -34,6 +34,13 @@ enum ScanLookupError: Error {
 /// which is the only caller allowed to add an item on camera evidence.
 class CartManager: ObservableObject {
     @Published var products: [ProductDefinition] = []
+
+    /// The cart's lines as the writer last reported them, in first-added order. Screens derive content that
+    /// depends on the cart's contents from here instead of reading storage themselves.
+    @Published private(set) var cartLines: [CartLine] = []
+    /// The revision those lines belong to. It moves only when the writer applied a command, so content derived
+    /// from `cartLines` refreshes exactly when the cart does.
+    @Published private(set) var cartRevision: UInt64 = 0
     
     @Published var isRemovingItem: Bool = false
     /// A cart write that failed, phrased for the scan screen. The screen shows it and clears it.
@@ -60,6 +67,11 @@ class CartManager: ObservableObject {
         products.removeAll()
         isRemovingItem = false
         cartErrorMessage = nil
+        // A relaunch starts with no command behind it, so the lines come from the cart itself. A cart that cannot
+        // be read leaves them empty, which only costs the sample recommendations.
+        if let snapshot = currentSnapshot() {
+            record(snapshot)
+        }
     }
     
     // MARK: - Cart mutation
@@ -68,7 +80,26 @@ class CartManager: ObservableObject {
     @discardableResult
     func applyCartCommand(_ kind: CartCommandKind) -> CartMutationResult {
         guard let service = cartService() else { return .failed(.missingSession) }
-        return service.apply(kind)
+        let result = service.apply(kind)
+        // Every answer carries the cart the writer now holds, refusals and retries included, so the lines follow
+        // the cart even when the command itself changed nothing.
+        if case .answered(let answer) = result {
+            switch answer {
+            case let .applied(cart, _), let .duplicate(cart, _), let .rejected(_, cart):
+                record(cart)
+            }
+        }
+        return result
+    }
+
+    private func record(_ cart: Cart) {
+        cartRevision = cart.revision
+        cartLines = cart.lines
+    }
+
+    private func record(_ snapshot: CartSnapshot) {
+        cartRevision = snapshot.revision
+        cartLines = snapshot.cart.map { CartLine(productID: ProductID($0.productID), quantity: $0.quantity) }
     }
     
     /// The cart view's plus button: one more unit of an item the cart already holds.
@@ -176,6 +207,11 @@ extension CartManager: CartCommandHandling {
         guard let service = cartService() else {
             return CartCommandResultMessage(commandID: command.id, outcome: .unavailable, snapshot: nil)
         }
-        return service.applyPhoneCommand(command)
+        let message = service.applyPhoneCommand(command)
+        // A phone command changes the same cart the cart screen shows, so the lines move with it.
+        if let snapshot = message.snapshot {
+            record(snapshot)
+        }
+        return message
     }
 }
