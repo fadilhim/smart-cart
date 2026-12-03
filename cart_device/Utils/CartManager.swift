@@ -41,6 +41,13 @@ class CartManager: ObservableObject {
     /// The revision those lines belong to. It moves only when the writer applied a command, so content derived
     /// from `cartLines` refreshes exactly when the cart does.
     @Published private(set) var cartRevision: UInt64 = 0
+    /// What the cart costs, priced once by the cart's writer from the catalog and the promotions the catalog
+    /// declares. Screens read their lines and totals from here instead of summing or applying a promotion rule
+    /// themselves; nil means the cart could not be priced, and `pricingFailure` says why.
+    @Published private(set) var pricing: CartPricing?
+    /// Why `pricing` is nil for a cart that holds lines. Shown where a total would go, so a cart that cannot be
+    /// priced is never mistaken for one that costs nothing.
+    @Published private(set) var pricingFailure: String?
     
     @Published var isRemovingItem: Bool = false
     /// A cart write that failed, phrased for the scan screen. The screen shows it and clears it.
@@ -67,10 +74,10 @@ class CartManager: ObservableObject {
         products.removeAll()
         isRemovingItem = false
         cartErrorMessage = nil
-        // A relaunch starts with no command behind it, so the lines come from the cart itself. A cart that cannot
-        // be read leaves them empty, which only costs the sample recommendations.
-        if let snapshot = currentSnapshot() {
-            record(snapshot)
+        // A relaunch starts with no command behind it, so the lines and their totals come from the cart itself. A
+        // cart that cannot be read leaves them empty, which only costs the sample recommendations.
+        if let service = cartService(), let outcome = try? service.snapshotOutcome() {
+            record(outcome)
         }
     }
     
@@ -82,24 +89,31 @@ class CartManager: ObservableObject {
         guard let service = cartService() else { return .failed(.missingSession) }
         let result = service.apply(kind)
         // Every answer carries the cart the writer now holds, refusals and retries included, so the lines follow
-        // the cart even when the command itself changed nothing.
+        // the cart even when the command itself changed nothing. The totals are derived from that same cart, so the
+        // screens never read lines and prices from different revisions.
         if case .answered(let answer) = result {
             switch answer {
             case let .applied(cart, _), let .duplicate(cart, _), let .rejected(_, cart):
-                record(cart)
+                record(service.snapshotOutcome(for: cart))
             }
         }
         return result
     }
 
-    private func record(_ cart: Cart) {
-        cartRevision = cart.revision
-        cartLines = cart.lines
+    private func record(_ outcome: CartCommandService.SnapshotOutcome) {
+        record(outcome.snapshot)
+        if let pricingFailure = outcome.pricingFailure { self.pricingFailure = pricingFailure }
     }
 
     private func record(_ snapshot: CartSnapshot) {
         cartRevision = snapshot.revision
         cartLines = snapshot.cart.map { CartLine(productID: ProductID($0.productID), quantity: $0.quantity) }
+        pricing = snapshot.pricing
+        // A snapshot of a cart that holds lines but carries no pricing cannot be totalled, and saying so beats
+        // showing nothing where the total belongs.
+        pricingFailure = snapshot.pricing == nil && !snapshot.cart.isEmpty
+            ? "The cart could not be priced, so the total is unavailable."
+            : nil
     }
     
     /// The cart view's plus button: one more unit of an item the cart already holds.

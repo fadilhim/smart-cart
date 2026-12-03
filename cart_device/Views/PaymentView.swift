@@ -7,30 +7,48 @@
 
 import SwiftUI
 import SwiftData
+import SharedLogic
 
 struct PaymentView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var cartManager: CartManager
     @Query(sort: \GroceryItem.dateAdded, order: .reverse) private var cartItems: [GroceryItem]
 
+    /// Sample rows fill an empty screen, but they are not a cart: nothing priced them and no promotion applies to
+    /// them. The screen says so rather than dressing them up as a basket.
+    private var isSamplePreview: Bool {
+        cartItems.isEmpty
+    }
+
     private var items: [PaymentItem] {
-        let sourceItems = cartItems.isEmpty ? PaymentItem.sampleItems : cartItems.map { PaymentItem(item: $0) }
-        return sourceItems
+        cartItems.isEmpty ? PaymentItem.sampleItems : cartItems.map { PaymentItem(item: $0) }
+    }
+
+    /// The cart's one calculation, computed by the cart and carried in its snapshot. Nil for the sample preview, and
+    /// nil for a real cart that could not be priced.
+    private var pricing: CartPricing? {
+        isSamplePreview ? nil : cartManager.pricing
+    }
+
+    /// The three figures the summary shows. A real cart that could not be priced has none and says why; the sample
+    /// preview has no cart, so its rows are summed at the prices they were written with.
+    private var amounts: PaymentAmounts? {
+        if let pricing {
+            return PaymentAmounts(subtotal: pricing.subtotal, discount: pricing.discount, total: pricing.total)
+        }
+        guard isSamplePreview else { return nil }
+        let subtotal = Money(amount: items.compactMap(\.listedSubtotal).reduce(0) { $0 + $1.amount })
+        return PaymentAmounts(subtotal: subtotal, discount: .zero, total: subtotal)
     }
 
     private var totalItems: Int {
         items.reduce(0) { $0 + $1.quantity }
     }
 
-    private var subtotal: Double {
-        items.reduce(0) { $0 + $1.originalLineTotal }
-    }
-
-    private var discount: Double {
-        items.reduce(0) { $0 + $1.discountAmount }
-    }
-
-    private var total: Double {
-        subtotal - discount
+    /// The cart's priced line for one row. Nil for a sample row, and for every row of a cart that could not be priced.
+    private func pricedLine(for item: PaymentItem) -> PricedLine? {
+        guard let barcode = item.barcode else { return nil }
+        return pricing?.lines.first { $0.productID.rawValue == barcode }
     }
 
     var body: some View {
@@ -53,10 +71,10 @@ struct PaymentView: View {
                             .frame(width: (proxy.size.width - 124) * 0.6)
 
                         OrderSummaryCard(
+                            title: isSamplePreview ? "Sample cart preview" : "Order Summary Cart #67",
                             totalItems: totalItems,
-                            subtotal: subtotal,
-                            discount: discount,
-                            total: total
+                            amounts: amounts,
+                            unavailableReason: isSamplePreview ? nil : cartManager.pricingFailure
                         )
                         .frame(maxWidth: .infinity)
                     }
@@ -84,7 +102,7 @@ struct PaymentView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
 
-            Text("Review Your Cart")
+            Text(isSamplePreview ? "Sample cart preview" : "Review Your Cart")
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Color.text)
         }
@@ -96,7 +114,7 @@ struct PaymentView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(items) { item in
-                    PaymentItemRow(item: item)
+                    PaymentItemRow(item: item, line: pricedLine(for: item))
 
                     if item.id != items.last?.id {
                         Divider()
@@ -116,6 +134,8 @@ struct PaymentView: View {
 
 private struct PaymentItemRow: View {
     let item: PaymentItem
+    /// What the cart says this row costs. Nil for a sample row, which no cart priced.
+    let line: PricedLine?
 
     var body: some View {
         HStack(alignment: .center, spacing: 28) {
@@ -136,14 +156,14 @@ private struct PaymentItemRow: View {
             Spacer(minLength: 18)
 
             VStack(alignment: .trailing, spacing: 6) {
-                if item.isDiscounted {
+                if let line, line.discount.amount > 0 {
                     HStack(spacing: 6) {
-                        Text(rupiahWithDecimals(item.originalLineTotal))
+                        Text(rupiahWithDecimals(line.subtotal))
                             .font(.system(size: 16))
                             .foregroundStyle(.gray)
                             .strikethrough(true, color: .gray)
 
-                        Text(item.discountLabel)
+                        Text("- \(rupiahWithDecimals(line.discount))")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Color.accent)
                             .padding(.horizontal, 6)
@@ -152,12 +172,26 @@ private struct PaymentItemRow: View {
                     }
                 }
 
-                Text(rupiahWithDecimals(item.lineTotal))
-                    .font(.system(size: 21, weight: .regular))
-                    .foregroundStyle(Color.text)
+                rowAmount
             }
         }
         .padding(.vertical, 26)
+    }
+
+    /// What this row costs: the cart's own priced total, or a sample row's listed price, or nothing at all when the
+    /// cart could not price it. A real row never falls back to a figure this screen made up, so it cannot contradict
+    /// the summary above it.
+    @ViewBuilder
+    private var rowAmount: some View {
+        if let amount = line?.total ?? item.listedSubtotal {
+            Text(rupiahWithDecimals(amount))
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(Color.text)
+        } else {
+            Text("Unavailable")
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(Color.text)
+        }
     }
 }
 
@@ -194,38 +228,55 @@ private struct ProductThumbnail: View {
 }
 
 private struct OrderSummaryCard: View {
+    let title: String
     let totalItems: Int
-    let subtotal: Double
-    let discount: Double
-    let total: Double
+    /// The cart's figures, or nil when there are none to show.
+    let amounts: PaymentAmounts?
+    /// Why there are no figures, for a real cart that could not be priced.
+    let unavailableReason: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Order Summary Cart #67")
+            Text(title)
                 .font(.system(size: 25, weight: .bold))
                 .foregroundStyle(Color.text)
 
-            VStack(spacing: 16) {
-                summaryRow("Total Items", value: "\(totalItems)")
-                summaryRow("Subtotal", value: rupiah(subtotal))
-                summaryRow("Discounts", value: "- \(rupiah(discount))")
+            if let amounts {
+                VStack(spacing: 16) {
+                    summaryRow("Total Items", value: "\(totalItems)")
+                    summaryRow("Subtotal", value: rupiah(amounts.subtotal))
+                    summaryRow("Discounts", value: "- \(rupiah(amounts.discount))")
+                }
+
+                Divider()
+                    .background(Color.black.opacity(0.22))
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Total")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Color.text)
+
+                    Spacer()
+
+                    Text(rupiah(amounts.total))
+                        .font(.system(size: 29, weight: .bold))
+                        .foregroundStyle(Color.primaryGreen)
+                }
+                .padding(.top, 2)
+            } else {
+                // No figures rather than a sum this screen made up: the cart could not price itself, and the reason
+                // is the cart's own.
+                VStack(alignment: .leading, spacing: 8) {
+                    summaryRow("Total Items", value: "\(totalItems)")
+                    Text("Total unavailable")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Color.text)
+                    Text(unavailableReason ?? "The cart could not be priced.")
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(Color.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-
-            Divider()
-                .background(Color.black.opacity(0.22))
-
-            HStack(alignment: .firstTextBaseline) {
-                Text("Total")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Color.text)
-
-                Spacer()
-
-                Text(rupiah(total))
-                    .font(.system(size: 29, weight: .bold))
-                    .foregroundStyle(Color.primaryGreen)
-            }
-            .padding(.top, 2)
 
             NavigationLink {
                 CashierAssignmentView()
@@ -258,73 +309,49 @@ private struct OrderSummaryCard: View {
 
 private struct PaymentItem: Identifiable {
     let id: String
+    /// The cart row this item shows. Nil for a sample row, which is in no cart.
+    let barcode: String?
     let name: String
     let shortName: String
     let quantity: Int
-    let unitPrice: Double
+    /// The price this row was written with. Set only for sample rows: a real row's amounts come from the cart's
+    /// pricing, and its stored price column is a `Double` this screen must not turn into money.
+    let listedUnitPrice: Money?
     let thumbnailStyle: ProductThumbnailStyle
 
     init(item: GroceryItem) {
         id = item.id.uuidString
+        barcode = item.barcode
         name = item.name
         shortName = Self.shortName(for: item.name)
         quantity = item.quantity
-        unitPrice = item.price
+        listedUnitPrice = nil
         thumbnailStyle = Self.thumbnailStyle(for: item.name)
     }
 
-    init(id: String = UUID().uuidString, name: String, shortName: String, quantity: Int, unitPrice: Double, thumbnailStyle: ProductThumbnailStyle) {
+    init(id: String = UUID().uuidString, name: String, shortName: String, quantity: Int, listedUnitPrice: Money, thumbnailStyle: ProductThumbnailStyle) {
         self.id = id
+        self.barcode = nil
         self.name = name
         self.shortName = shortName
         self.quantity = quantity
-        self.unitPrice = unitPrice
+        self.listedUnitPrice = listedUnitPrice
         self.thumbnailStyle = thumbnailStyle
     }
 
-    var originalLineTotal: Double {
-        unitPrice * Double(quantity)
-    }
-
-    var lineTotal: Double {
-        guard isDiscounted, let discountPercent else { return originalLineTotal }
-        let multiplier = 1 - (Double(discountPercent) / 100)
-        return (originalLineTotal * multiplier / 1000).rounded() * 1000
-    }
-
-    var discountAmount: Double {
-        originalLineTotal - lineTotal
-    }
-
-    var isDiscounted: Bool {
-        guard let requiredQuantity else { return false }
-        return quantity >= requiredQuantity
-    }
-
-    var discountLabel: String {
-        guard let discountPercent else { return "" }
-        return "\(discountPercent)%"
-    }
-
-    private var requiredQuantity: Int? {
-        if name == "OneMed Duckbill Mask" { return 2 }
-        if name == "Indomie Goreng Ori" { return 5 }
-        return nil
-    }
-
-    private var discountPercent: Int? {
-        if name == "OneMed Duckbill Mask" { return 5 }
-        if name == "Indomie Goreng Ori" { return 17 }
-        return nil
+    /// What a sample row costs at its listed price. Nil for a real row, whose only amounts are the cart's.
+    var listedSubtotal: Money? {
+        guard let listedUnitPrice else { return nil }
+        return (try? listedUnitPrice.multiplied(by: quantity)) ?? listedUnitPrice
     }
 
     static let sampleItems = [
-        PaymentItem(name: "Indomilk UHT Full Cream 850ml", shortName: "Milk", quantity: 1, unitPrice: 20_000, thumbnailStyle: .milk),
-        PaymentItem(name: "OneMed Duckbill Mask", shortName: "Mask", quantity: 2, unitPrice: 54_300, thumbnailStyle: .mask),
-        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood),
-        PaymentItem(name: "La Fonte Spaghetti 100gr", shortName: "Pasta", quantity: 1, unitPrice: 20_000, thumbnailStyle: .pasta),
-        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood),
-        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, unitPrice: 110_000, thumbnailStyle: .petFood)
+        PaymentItem(name: "Indomilk UHT Full Cream 850ml", shortName: "Milk", quantity: 1, listedUnitPrice: Money(amount: 20_000), thumbnailStyle: .milk),
+        PaymentItem(name: "OneMed Duckbill Mask", shortName: "Mask", quantity: 2, listedUnitPrice: Money(amount: 54_300), thumbnailStyle: .mask),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, listedUnitPrice: Money(amount: 110_000), thumbnailStyle: .petFood),
+        PaymentItem(name: "La Fonte Spaghetti 100gr", shortName: "Pasta", quantity: 1, listedUnitPrice: Money(amount: 20_000), thumbnailStyle: .pasta),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, listedUnitPrice: Money(amount: 110_000), thumbnailStyle: .petFood),
+        PaymentItem(name: "Royal Canin Cat Food Hair & Skin 400gr", shortName: "Cat", quantity: 1, listedUnitPrice: Money(amount: 110_000), thumbnailStyle: .petFood)
     ]
 
     private static func shortName(for name: String) -> String {
@@ -359,7 +386,14 @@ private struct ProductThumbnailStyle {
     static let generic = ProductThumbnailStyle(background: .white, accent: .primaryGreen, symbol: "shippingbox.fill")
 }
 
-private func rupiah(_ amount: Double) -> String {
+/// The three figures the payment summary shows, so the card never takes them from three separate sums.
+private struct PaymentAmounts {
+    let subtotal: Money
+    let discount: Money
+    let total: Money
+}
+
+private func rupiah(_ amount: Money) -> String {
     let formatter = NumberFormatter()
     formatter.numberStyle = .currency
     formatter.currencySymbol = "Rp "
@@ -368,10 +402,10 @@ private func rupiah(_ amount: Double) -> String {
     formatter.maximumFractionDigits = 0
     formatter.minimumFractionDigits = 0
 
-    return formatter.string(from: NSNumber(value: amount)) ?? "Rp \(Int(amount))"
+    return formatter.string(from: NSNumber(value: amount.amount)) ?? "Rp \(amount.amount)"
 }
 
-private func rupiahWithDecimals(_ amount: Double) -> String {
+private func rupiahWithDecimals(_ amount: Money) -> String {
     let formatter = NumberFormatter()
     formatter.numberStyle = .decimal
     formatter.groupingSeparator = "."
@@ -379,7 +413,7 @@ private func rupiahWithDecimals(_ amount: Double) -> String {
     formatter.minimumFractionDigits = 2
     formatter.maximumFractionDigits = 2
 
-    return "Rp \(formatter.string(from: NSNumber(value: amount)) ?? "0,00")"
+    return "Rp \(formatter.string(from: NSNumber(value: amount.amount)) ?? "0,00")"
 }
 
 #Preview {
@@ -388,4 +422,5 @@ private func rupiahWithDecimals(_ amount: Double) -> String {
 
     return PaymentView()
         .modelContainer(container)
+        .environmentObject(CartManager())
 }

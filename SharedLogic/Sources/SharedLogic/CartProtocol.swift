@@ -2,9 +2,12 @@ import Foundation
 
 /// The supported version of the cart handshake protocol.
 ///
+/// Version 2 adds `CartSnapshot.pricing`. A version 1 peer would ignore that field and total the cart itself, so
+/// the two sides could disagree about what the shopper owes; the version is matched exactly instead.
+///
 /// Encoding is not byte-stable: `JSONEncoder` escapes `/` and does not promise key order, so the same
 /// logical message can produce different bytes. Compare decoded values, never encoded bytes.
-public let cartProtocolVersion = 1
+public let cartProtocolVersion = 2
 
 /// A peer's role in the cart connection.
 public enum CartPeerRole: String, Codable, Sendable {
@@ -91,11 +94,17 @@ public struct CartSnapshot: Codable, Equatable, Sendable {
     public let sessionID: UUID
     public let revision: UInt64
     public let cart: [CartSnapshotLine]
+    /// What the cart costs, priced once by the cart from its catalog and its promotions. Nil when the cart
+    /// could not be priced, or when the sender has no pricing to offer: `cart` and `revision` are still
+    /// authoritative, so the reader shows the cart and says the total is unavailable instead of totalling it
+    /// itself.
+    public let pricing: CartPricing?
 
-    public init(sessionID: UUID, revision: UInt64, cart: [CartSnapshotLine] = []) {
+    public init(sessionID: UUID, revision: UInt64, cart: [CartSnapshotLine] = [], pricing: CartPricing? = nil) {
         self.sessionID = sessionID
         self.revision = revision
         self.cart = cart
+        self.pricing = pricing
     }
 }
 
