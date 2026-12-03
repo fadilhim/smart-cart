@@ -6,6 +6,7 @@ private let apple = ProductID("8997030380016")
 private let tomato = ProductID("99887")
 private let mask = ProductID("8994887017676")
 private let bulky = ProductID("bulky-item")
+private let pin = ProductID("55555")
 private let missing = ProductID("0000000000000")
 
 private func makeCatalog() throws -> Catalog {
@@ -79,6 +80,60 @@ private func makePolicy(_ rules: [PricingRule]) throws -> PricingPolicy {
 
     #expect(hints == [
         PromoHint(productID: apple, additionalUnitsRequired: 2, projectedDiscount: Money(amount: 5_000)),
+    ])
+}
+
+@Test func projectedQuantityCreditsTheWholePolicyNotJustItsOwnRule() throws {
+    // At 4 apples 25% of 32_000 (8_000) beats the fixed 5_000 that got the line there. A projection that only priced
+    // the rule whose threshold it was projecting would report 5_000 and understate the saving.
+    let percent = PricingRule.buyQuantityPercentOff(productID: apple, minimumQuantity: 3, percentOff: 25)
+    let fixed = PricingRule.buyQuantityFixedOff(productID: apple, minimumQuantity: 4, amountOff: Money(amount: 5_000))
+    let cart = try makeCart([(apple, 2)])
+
+    // The same answer whichever order the policy lists the two rules in.
+    for rules in [[percent, fixed], [fixed, percent]] {
+        let hints = try promoHints(for: cart, catalog: try makeCatalog(), policy: try makePolicy(rules))
+        #expect(hints == [
+            PromoHint(productID: apple, additionalUnitsRequired: 2, projectedDiscount: Money(amount: 8_000)),
+        ])
+    }
+}
+
+@Test func tieForTheSameSavingAsksForFewerUnits() throws {
+    // Both thresholds are worth 2_000 to this line: 2 units of the fixed rule's threshold, and 4 units where the
+    // fixed 2_000 beats 5% of 32_000. Equal money means the shorter ask wins, in either policy order.
+    let fixed = PricingRule.buyQuantityFixedOff(productID: apple, minimumQuantity: 2, amountOff: Money(amount: 2_000))
+    let percent = PricingRule.buyQuantityPercentOff(productID: apple, minimumQuantity: 4, percentOff: 5)
+    let cart = try makeCart([(apple, 1)])
+
+    for rules in [[fixed, percent], [percent, fixed]] {
+        let hints = try promoHints(for: cart, catalog: try makeCatalog(), policy: try makePolicy(rules))
+        #expect(hints == [
+            PromoHint(productID: apple, additionalUnitsRequired: 1, projectedDiscount: Money(amount: 2_000)),
+        ])
+    }
+}
+
+@Test func hintWorthNothingIsNotReported() throws {
+    // 2 pins cost 10, and 1% of that rounds down to no rupiah: there is no saving to promise.
+    let catalog = try Catalog(products: [
+        CatalogProduct(productID: pin, displayName: "Pin", unitPrice: Money(amount: 5)),
+    ])
+    let policy = try makePolicy([.buyQuantityPercentOff(productID: pin, minimumQuantity: 2, percentOff: 1)])
+
+    #expect(try promoHints(for: try makeCart([(pin, 1)]), catalog: catalog, policy: policy).isEmpty)
+}
+
+@Test func fixedHintIsCappedAtTheProjectedSubtotal() throws {
+    // The mask's fixed 5_000 is worth more than 2 units cost (1_010), so the saving is what the line would actually
+    // come off by, exactly as `price` caps a real line.
+    let policy = try makePolicy([
+        .buyQuantityFixedOff(productID: mask, minimumQuantity: 2, amountOff: Money(amount: 5_000)),
+    ])
+    let hints = try promoHints(for: try makeCart([(mask, 1)]), catalog: try makeCatalog(), policy: policy)
+
+    #expect(hints == [
+        PromoHint(productID: mask, additionalUnitsRequired: 1, projectedDiscount: Money(amount: 1_010)),
     ])
 }
 
