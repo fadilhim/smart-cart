@@ -1,0 +1,291 @@
+import Foundation
+
+/// What a cart costs, and why. Pricing is a pure function of three values — a validated `Cart`, a `Catalog`
+/// and a `PricingPolicy` — so the same three always produce the same totals and no view has to know which
+/// product happens to be on promotion.
+///
+/// A promotion is data, not a branch: `PricingRule` names a product id, a quantity threshold and the shape
+/// of the discount. Adding a new kind of promotion means adding one case to `PricingRule` and one arm to
+/// `discount(for:line:subtotal:)`; nothing in the app targets learns about it.
+
+// MARK: - Errors
+
+/// Every way pricing can refuse to answer. Amounts are never guessed and never wrapped: a cart that cannot be
+/// priced is reported, not approximated.
+public enum PricingError: Error, Equatable, Sendable {
+    /// A cart line names a product the catalog does not hold. There is no price to use, so pricing stops.
+    case unknownProduct
+    /// Money arithmetic would not fit in `Int`. Nothing wrapped.
+    case arithmeticOverflow
+    /// The policy breaks its own bounds: a percent outside 1...90, a threshold below 2, a fixed amount that is
+    /// not positive, or two rules of the same kind on one product.
+    case invalidPolicy
+    /// A discount is larger than the amount it discounts, which would leave a negative total.
+    case discountExceedsSubtotal
+}
+
+// MARK: - Rules
+
+/// One promotion, described by what it does to a line rather than by which product it belongs to.
+///
+/// Both cases fire on the line's own product only, and only once that line holds at least `minimumQuantity`
+/// units; the threshold is inclusive. A product may carry one percent rule and one fixed rule at the same
+/// time, and the shopper gets whichever is worth more.
+///
+/// Cases are the extension point for new promotions: add a case here, give it a `kind` and bounds in the
+/// private helpers at the bottom of this file, and price it in `discount(for:line:subtotal:)`.
+public enum PricingRule: Codable, Equatable, Sendable {
+    /// Takes `percentOff` percent off the whole line.
+    case buyQuantityPercentOff(productID: ProductID, minimumQuantity: Int, percentOff: Int)
+    /// Takes `amountOff` off the whole line, never more than the line is worth.
+    case buyQuantityFixedOff(productID: ProductID, minimumQuantity: Int, amountOff: Money)
+
+    /// The product this rule belongs to, whichever case it is.
+    public var productID: ProductID {
+        switch self {
+        case let .buyQuantityPercentOff(productID, _, _):
+            return productID
+        case let .buyQuantityFixedOff(productID, _, _):
+            return productID
+        }
+    }
+}
+
+/// The promotions in force, in the order the caller listed them. Rules are validated once on the way in, so
+/// pricing never has to re-check them.
+public struct PricingPolicy: Codable, Equatable, Sendable {
+    public let rules: [PricingRule]
+
+    /// Builds a policy, or throws `PricingError.invalidPolicy` when a rule is out of bounds or when two rules
+    /// of the same kind target the same product. A second threshold for one product would make the shopper's
+    /// discount depend on which rule was listed first, so it is refused instead of being resolved silently.
+    public init(rules: [PricingRule]) throws {
+        var targets: Set<RuleTarget> = []
+        targets.reserveCapacity(rules.count)
+        for rule in rules {
+            guard rule.isWithinBounds else { throw PricingError.invalidPolicy }
+            guard targets.insert(RuleTarget(productID: rule.productID, kind: rule.kind)).inserted else {
+                throw PricingError.invalidPolicy
+            }
+        }
+        self.rules = rules
+    }
+
+    /// A decoded policy is untrusted input, so decoding runs the same validation as the initializer.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(rules: container.decode([PricingRule].self, forKey: .rules))
+    }
+}
+
+// MARK: - Priced cart
+
+/// One cart line at its catalog price, with the discount that line earned.
+public struct PricedLine: Codable, Equatable, Sendable {
+    public let productID: ProductID
+    public let quantity: Int
+    public let unitPrice: Money
+    /// `unitPrice × quantity`.
+    public let subtotal: Money
+    /// What the best matching rule took off this line, never more than `subtotal`.
+    public let discount: Money
+    /// `subtotal - discount`.
+    public let total: Money
+
+    public init(
+        productID: ProductID,
+        quantity: Int,
+        unitPrice: Money,
+        subtotal: Money,
+        discount: Money,
+        total: Money
+    ) {
+        self.productID = productID
+        self.quantity = quantity
+        self.unitPrice = unitPrice
+        self.subtotal = subtotal
+        self.discount = discount
+        self.total = total
+    }
+}
+
+/// What a cart costs: every line priced in cart order, plus the totals those lines reconcile to.
+///
+/// Two invariants hold by construction: `total == subtotal - discount`, and no component is negative. A line
+/// is never discounted below zero, so a free line costs `Money.zero` rather than turning into a refund.
+public struct CartPricing: Codable, Equatable, Sendable {
+    public let lines: [PricedLine]
+    public let subtotal: Money
+    public let discount: Money
+    public let total: Money
+
+    /// Sums the lines rather than taking totals from the caller, so the invariants cannot be asserted by hand
+    /// into disagreement. Throws `.arithmeticOverflow` when a sum does not fit in `Int` and
+    /// `.discountExceedsSubtotal` when a line discounts more than it is worth.
+    public init(lines: [PricedLine]) throws {
+        var subtotal = Money.zero
+        var discount = Money.zero
+        for line in lines {
+            guard
+                line.subtotal.amount >= 0,
+                line.discount.amount >= 0,
+                line.discount.amount <= line.subtotal.amount
+            else {
+                throw PricingError.discountExceedsSubtotal
+            }
+            subtotal = try sum(subtotal, line.subtotal)
+            discount = try sum(discount, line.discount)
+        }
+        guard discount.amount <= subtotal.amount else { throw PricingError.discountExceedsSubtotal }
+        self.lines = lines
+        self.subtotal = subtotal
+        self.discount = discount
+        self.total = Money(amount: subtotal.amount - discount.amount)
+    }
+
+    /// Totals are derived from the decoded lines, so a stored snapshot that claims totals it does not
+    /// reconcile to fails to load instead of being trusted.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(lines: container.decode([PricedLine].self, forKey: .lines))
+    }
+}
+
+// MARK: - Pricing
+
+/// Prices `cart` under `policy`, reading every unit price from `catalog`.
+///
+/// Per line: `subtotal = unitPrice × quantity`, overflow-checked. Every rule for that line's product whose
+/// threshold the line meets is evaluated and the largest discount wins; the losers are not recorded. A
+/// percent discount is taken off the line subtotal with half-up rounding to the nearest rupiah; a fixed
+/// discount is taken off whole and capped at the subtotal. Discounts are computed per line and then summed,
+/// so the rounding order is defined by the cart's line order.
+///
+/// Throws `.unknownProduct` when a line has left the catalog and `.arithmeticOverflow` when any step does not
+/// fit in `Int`.
+public func price(_ cart: Cart, catalog: Catalog, policy: PricingPolicy) throws -> CartPricing {
+    var lines: [PricedLine] = []
+    lines.reserveCapacity(cart.lines.count)
+
+    for line in cart.lines {
+        guard let product = catalog.product(for: line.productID) else {
+            throw PricingError.unknownProduct
+        }
+        let subtotal = try checked { try product.unitPrice.multiplied(by: line.quantity) }
+        let discount = try discount(for: line, subtotal: subtotal, policy: policy)
+        lines.append(
+            PricedLine(
+                productID: line.productID,
+                quantity: line.quantity,
+                unitPrice: product.unitPrice,
+                subtotal: subtotal,
+                discount: discount,
+                total: try difference(subtotal, discount)
+            )
+        )
+    }
+
+    return try CartPricing(lines: lines)
+}
+
+// MARK: - Rule evaluation
+
+/// The discount the shopper is best off with on this line, or zero when no rule applies.
+private func discount(for line: CartLine, subtotal: Money, policy: PricingPolicy) throws -> Money {
+    var best = Money.zero
+    for rule in policy.rules {
+        guard let candidate = try discount(for: rule, line: line, subtotal: subtotal) else { continue }
+        // Strictly greater keeps the earlier rule on a tie, so the answer is defined by policy order rather
+        // than by whichever rule happened to be evaluated last.
+        if candidate.amount > best.amount {
+            best = candidate
+        }
+    }
+    return best
+}
+
+/// The discount one rule takes off a line, or `nil` when the line does not reach the rule's threshold or the
+/// rule belongs to another product.
+private func discount(for rule: PricingRule, line: CartLine, subtotal: Money) throws -> Money? {
+    switch rule {
+    case let .buyQuantityPercentOff(productID, minimumQuantity, percentOff):
+        guard productID == line.productID, line.quantity >= minimumQuantity else { return nil }
+        return try percentDiscount(percent: percentOff, of: subtotal)
+    case let .buyQuantityFixedOff(productID, minimumQuantity, amountOff):
+        guard productID == line.productID, line.quantity >= minimumQuantity else { return nil }
+        // A fixed amount is a whole-line discount, so a large one stops at the line subtotal and the line
+        // becomes free rather than negative.
+        return amountOff.amount < subtotal.amount ? amountOff : subtotal
+    }
+}
+
+// MARK: - Arithmetic
+
+/// Percent of a whole-rupiah amount, rounded half-up to the nearest rupiah.
+///
+/// The rule as implemented is `floor((subtotal × percent + 50) / 100)` in integer arithmetic: an exact `.5`
+/// rounds away from zero (`1_010 × 5% = 50.5` gives 51), where banker's rounding would give 50. The result is
+/// capped at the subtotal, and both the multiply and the `+ 50` are overflow-checked.
+private func percentDiscount(percent: Int, of subtotal: Money) throws -> Money {
+    let (scaled, multiplyOverflowed) = subtotal.amount.multipliedReportingOverflow(by: percent)
+    guard !multiplyOverflowed else { throw PricingError.arithmeticOverflow }
+    let (nudged, addOverflowed) = scaled.addingReportingOverflow(50)
+    guard !addOverflowed else { throw PricingError.arithmeticOverflow }
+    let amount = nudged / 100
+    return Money(amount: amount < subtotal.amount ? amount : subtotal.amount)
+}
+
+/// Reuses `Money`'s overflow-checked helpers and reports failure in pricing's own vocabulary.
+private func checked(_ body: () throws -> Money) throws -> Money {
+    do {
+        return try body()
+    } catch CartCommandRejection.arithmeticOverflow {
+        throw PricingError.arithmeticOverflow
+    }
+}
+
+private func sum(_ lhs: Money, _ rhs: Money) throws -> Money {
+    try checked { try lhs.adding(rhs) }
+}
+
+/// `lhs - rhs`, overflow-checked. `Money` offers no subtraction, so this is the one arithmetic step added here.
+private func difference(_ lhs: Money, _ rhs: Money) throws -> Money {
+    let (value, overflowed) = lhs.amount.subtractingReportingOverflow(rhs.amount)
+    guard !overflowed else { throw PricingError.arithmeticOverflow }
+    return Money(amount: value)
+}
+
+// MARK: - Rule bounds
+
+/// Identifies what a rule targets: one product, and which of the two discount shapes it uses.
+private struct RuleTarget: Hashable {
+    let productID: ProductID
+    let kind: RuleKind
+}
+
+private enum RuleKind: Hashable {
+    case percentOff
+    case fixedOff
+}
+
+private extension PricingRule {
+    var kind: RuleKind {
+        switch self {
+        case .buyQuantityPercentOff:
+            return .percentOff
+        case .buyQuantityFixedOff:
+            return .fixedOff
+        }
+    }
+
+    /// The bounds `PricingPolicy` enforces: a threshold worth calling a promotion, a percent that cannot be
+    /// a giveaway or a surcharge, and a fixed amount that is actually a discount.
+    var isWithinBounds: Bool {
+        switch self {
+        case let .buyQuantityPercentOff(_, minimumQuantity, percentOff):
+            return minimumQuantity >= 2 && (1...90).contains(percentOff)
+        case let .buyQuantityFixedOff(_, minimumQuantity, amountOff):
+            return minimumQuantity >= 2 && amountOff.amount > 0
+        }
+    }
+}
