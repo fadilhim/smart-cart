@@ -45,10 +45,62 @@ func invalidBodyRejected(body: Data) throws {
     #expect(throws: CartProtocolError.malformedMessage) { try decoder.feed(frame) }
 }
 
-@Test func unsupportedVersionRejected() throws {
-    let frame = try CartMessageFraming.encode(.hello(CartHello(version: 999, role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data(), phoneSalt: Data(), pairingProof: Data())))
+@Test(arguments: [1, 999])
+func unsupportedVersionRejected(version: Int) throws {
+    // 1 is the version this protocol moved away from: a peer on it would ignore `CartSnapshot.pricing` and total
+    // the cart itself, so it is refused like any other version this build does not speak.
+    let frame = try CartMessageFraming.encode(.hello(CartHello(version: version, role: .phone, peerID: UUID(), invitationID: UUID(), sessionID: UUID(), challenge: Data(), phoneSalt: Data(), pairingProof: Data())))
     var decoder = CartMessageFrameDecoder()
-    #expect(throws: CartProtocolError.unsupportedVersion(999)) { try decoder.feed(frame) }
+    #expect(throws: CartProtocolError.unsupportedVersion(version)) { try decoder.feed(frame) }
+}
+
+@Test func snapshotRoundTripCarriesPricing() throws {
+    let pricing = try CartPricing(lines: [
+        PricedLine(
+            productID: ProductID("899"),
+            quantity: 3,
+            unitPrice: Money(amount: 8_000),
+            subtotal: Money(amount: 24_000),
+            discount: Money(amount: 2_400),
+            total: Money(amount: 21_600)
+        )
+    ])
+    let snapshot = CartSnapshot(
+        sessionID: UUID(),
+        revision: 9,
+        cart: [CartSnapshotLine(productID: "899", quantity: 3)],
+        pricing: pricing
+    )
+    let frame = try CartMessageFraming.encode(.snapshot(snapshot))
+    guard case let .snapshot(carried) = try CartMessageFraming.decode(frame) else {
+        Issue.record("a snapshot frame must decode to a snapshot")
+        return
+    }
+
+    #expect(carried == snapshot)
+    #expect(carried.pricing?.total == Money(amount: 21_600))
+}
+
+@Test func snapshotWithoutPricingIsValid() throws {
+    // A cart that could not be priced is still a cart: the lines and the revision travel, and the reader is told
+    // there is no total rather than deriving one. Nil pricing encodes as an absent key, which is also what a
+    // snapshot without a catalog looks like.
+    // The service path that produces this shape lives in the cart app, which has no test target, so this is the
+    // contract it has to satisfy.
+    let snapshot = CartSnapshot(
+        sessionID: UUID(),
+        revision: 4,
+        cart: [CartSnapshotLine(productID: "899", quantity: 2)]
+    )
+    let frame = try CartMessageFraming.encode(.snapshot(snapshot))
+    guard case let .snapshot(carried) = try CartMessageFraming.decode(frame) else {
+        Issue.record("a snapshot frame must decode to a snapshot")
+        return
+    }
+
+    #expect(carried == snapshot)
+    #expect(carried.pricing == nil)
+    #expect(carried.cart == snapshot.cart)
 }
 
 @Test func unknownMessageKindRejected() throws {
