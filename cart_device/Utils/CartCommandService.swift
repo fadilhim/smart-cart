@@ -23,6 +23,9 @@ enum CartCommandServiceError: Error, LocalizedError {
     case legacyCartUnreadable(rows: [String])
     /// A catalog price that cannot be turned into whole rupiah.
     case invalidProductPrice(productID: ProductID, price: Double)
+    /// A product's promotion columns that the pricing module refuses as a rule. Reported rather than skipped:
+    /// dropping the rule would charge the shopper more than the shelf promised.
+    case invalidPromotion(productID: ProductID)
 
     var message: String {
         switch self {
@@ -33,6 +36,8 @@ enum CartCommandServiceError: Error, LocalizedError {
         case .legacyCartUnreadable(let rows):
             "The cart holds items this app cannot read: \(rows.prefix(3).joined(separator: ", ")). Reset the cart to continue."
         case .invalidProductPrice: "A product price is not a valid rupiah amount."
+        case .invalidPromotion(let productID):
+            "The promotion on product \(productID.rawValue) is not a valid rule, so the cart cannot be priced."
         }
     }
 
@@ -216,7 +221,9 @@ final class CartCommandService {
             return .failed(.saveFailed(error))
         }
 
-        publisher?.sendSnapshot(snapshotValue(of: cart))
+        publisher?.sendSnapshot(
+            snapshotOutcome(of: cart, catalog: loaded.catalog, policy: loaded.policy).snapshot
+        )
         return .answered(result)
     }
 
@@ -228,16 +235,103 @@ final class CartCommandService {
     /// indistinguishable from an empty cart and a caller that clears the cart line by line would report success on
     /// nothing while the rows it could not read are still there.
     func snapshot() throws -> CartSnapshot {
-        try prepare()
-        return snapshotValue(of: try loadCart())
+        try snapshotOutcome().snapshot
     }
 
-    private func snapshotValue(of cart: Cart) -> CartSnapshot {
-        CartSnapshot(
-            sessionID: sessionID,
-            revision: cart.revision,
-            cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) }
+    /// The same snapshot plus the reason it may carry no pricing, for the cart's own screens: a total that could not
+    /// be computed is explained instead of silently missing. The phone is sent the snapshot alone, since a total it
+    /// cannot show is already visible as absent.
+    func snapshotOutcome() throws -> SnapshotOutcome {
+        try prepare()
+        return snapshotOutcome(for: try loadCart())
+    }
+
+    /// The snapshot for a cart the caller already holds. Every command answer carries the cart it produced, so this
+    /// is how the cart's screens price the cart they just changed without reading it back.
+    ///
+    /// Pricing is derived here, on demand, from the stored catalog and the promotions it declares: nothing about a
+    /// price is stored. A cart that cannot be priced keeps its lines and revision, so shopping continues and the
+    /// screen says the total is unavailable.
+    func snapshotOutcome(for cart: Cart) -> SnapshotOutcome {
+        let catalog: Catalog
+        do {
+            catalog = try Self.loadCatalog(in: context)
+        } catch let error as CartCommandServiceError {
+            return unpricedSnapshot(of: cart, reason: error.message)
+        } catch {
+            return unpricedSnapshot(of: cart, reason: CartCommandServiceError.catalogUnavailable(error).message)
+        }
+        return snapshotOutcome(of: cart, catalog: catalog, policy: Self.loadPricingPolicy(in: context))
+    }
+
+    /// A snapshot for a cart whose catalog and promotions are already in hand, when the caller has them.
+    private func snapshotOutcome(
+        of cart: Cart,
+        catalog: Catalog,
+        policy: Result<PricingPolicy, CartCommandServiceError>
+    ) -> SnapshotOutcome {
+        switch priceCart(cart, catalog: catalog, policy: policy) {
+        case .success(let pricing):
+            return SnapshotOutcome(
+                snapshot: CartSnapshot(
+                    sessionID: sessionID,
+                    revision: cart.revision,
+                    cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) },
+                    pricing: pricing
+                ),
+                pricingFailure: nil
+            )
+        case .failure(let failure):
+            return unpricedSnapshot(of: cart, reason: failure.message)
+        }
+    }
+
+    /// The cart as told to the phone, without pricing, and the reason there is none.
+    private func unpricedSnapshot(of cart: Cart, reason: String) -> SnapshotOutcome {
+        SnapshotOutcome(
+            snapshot: CartSnapshot(
+                sessionID: sessionID,
+                revision: cart.revision,
+                cart: cart.lines.map { CartSnapshotLine(productID: $0.productID.rawValue, quantity: $0.quantity) }
+            ),
+            pricingFailure: reason
         )
+    }
+
+    // MARK: - Pricing
+
+    /// The cart priced, or the reason it could not be. Both failure kinds land here: a promotion set the app refuses
+    /// to map, and a cart the pricing module refuses (`unknownProduct`, `arithmeticOverflow`). Neither stops the
+    /// cart, because the lines are still the authority on what is in it.
+    private func priceCart(
+        _ cart: Cart,
+        catalog: Catalog,
+        policy: Result<PricingPolicy, CartCommandServiceError>
+    ) -> Result<CartPricing, PricingFailure> {
+        do {
+            return .success(try price(cart, catalog: catalog, policy: try policy.get()))
+        } catch let error as CartCommandServiceError {
+            return .failure(PricingFailure(message: error.message))
+        } catch {
+            return .failure(PricingFailure(message: Self.pricingFailureMessage(for: error)))
+        }
+    }
+
+    /// Why the pricing module refused a cart, phrased for the cart screen.
+    private static func pricingFailureMessage(for error: Error) -> String {
+        guard let pricingError = error as? PricingError else {
+            return (error as? CartCommandServiceError)?.message ?? "The cart could not be priced."
+        }
+        switch pricingError {
+        case .unknownProduct:
+            return "An item in the cart is not in the catalog, so the total is unavailable."
+        case .arithmeticOverflow:
+            return "The cart total is too large to show."
+        case .discountExceedsSubtotal:
+            return "A promotion discounts more than its item costs, so the total is unavailable."
+        case .invalidPolicy:
+            return "The cart's promotions are not valid, so the total is unavailable."
+        }
     }
 
     /// Brings the stored cart up to date before a command or a read. There is nothing to do once the rows that
@@ -357,6 +451,9 @@ final class CartCommandService {
     private struct LoadedCart {
         let cart: Cart
         let catalog: Catalog
+        /// The promotions the catalog declares, or why they could not be read. A refused policy costs the totals,
+        /// never the command.
+        let policy: Result<PricingPolicy, CartCommandServiceError>
         let journal: CartCommandJournal
     }
 
@@ -376,7 +473,12 @@ final class CartCommandService {
         } catch {
             throw CartCommandServiceError.readFailed(error)
         }
-        return LoadedCart(cart: cart, catalog: catalog, journal: journal)
+        return LoadedCart(
+            cart: cart,
+            catalog: catalog,
+            policy: Self.loadPricingPolicy(in: context),
+            journal: journal
+        )
     }
 
     private func loadCart() throws -> Cart {
@@ -417,6 +519,59 @@ final class CartCommandService {
                 unitPrice: Money(amount: Int(rounded))
             )
         })
+    }
+
+    /// The promotions the product rows declare, as `PricingPolicy` rules.
+    ///
+    /// This is the one place a storage column becomes a `PricingRule`, and the product's barcode is its product id:
+    /// `promoBuyQuantity` and `promoDiscountPercent` together describe a "buy N, get X% off" rule. Both columns or
+    /// neither: one column alone describes no promotion, so it contributes no rule and is not an error either.
+    ///
+    /// A pair the pricing module refuses (a threshold below 2, a percent that is not a whole 1...90) is reported
+    /// instead of skipped, because dropping the rule would charge the shopper more than the shelf promised.
+    private static func loadPricingPolicy(in context: ModelContext) -> Result<PricingPolicy, CartCommandServiceError> {
+        do {
+            let products = try context.fetch(FetchDescriptor<ProductDefinition>())
+            var rules: [PricingRule] = []
+            for product in products {
+                guard let rule = try pricingRule(for: product) else { continue }
+                rules.append(rule)
+            }
+            return .success(try PricingPolicy(rules: rules))
+        } catch let error as CartCommandServiceError {
+            return .failure(error)
+        } catch {
+            // Two products on one rule target means a barcode the catalog refuses as well, so the catalog is the
+            // thing that cannot be read.
+            return .failure(.catalogUnavailable(error))
+        }
+    }
+
+    /// The rule one product declares, or nil when it declares no promotion. Throws when it declares a pair the
+    /// pricing module will not accept.
+    private static func pricingRule(for product: ProductDefinition) throws -> PricingRule? {
+        guard let buyQuantity = product.promoBuyQuantity, let percent = product.promoDiscountPercent else {
+            // Both columns or neither: half a promotion is not a promotion.
+            return nil
+        }
+        let productID = ProductID(product.barcode)
+        // Rupiah has no subunit, so a percent that is not a whole number is a rule this app cannot express. The
+        // range check is what makes the conversion to `Int` safe; whether the value is a usable percent is the
+        // module's question, answered by `PricingPolicy` below.
+        guard percent.isFinite, percent == percent.rounded(), (0...100).contains(percent) else {
+            throw CartCommandServiceError.invalidPromotion(productID: productID)
+        }
+        let rule = PricingRule.buyQuantityPercentOff(
+            productID: productID,
+            minimumQuantity: buyQuantity,
+            percentOff: Int(percent)
+        )
+        do {
+            _ = try PricingPolicy(rules: [rule])
+        } catch {
+            throw CartCommandServiceError.invalidPromotion(productID: productID)
+        }
+        return rule
     }
 
     /// Rebuilds the journal from persisted receipts so a retry is still recognised after a relaunch.
@@ -529,7 +684,23 @@ final class CartCommandService {
     }
 }
 
-private extension CartCommand {
+extension CartCommandService {
+    /// A snapshot and, when it carries no pricing, why. The cart's screens show the reason where a total would go;
+    /// the phone is only ever sent the snapshot.
+    struct SnapshotOutcome {
+        let snapshot: CartSnapshot
+        /// Why `snapshot.pricing` is nil for a cart that holds lines, or nil when the cart priced.
+        let pricingFailure: String?
+    }
+
+    /// Why a cart has no pricing, phrased for the cart screen. Not an `Error` a caller handles: it is the explanation
+    /// that travels with a snapshot which already degraded to lines and revision.
+    struct PricingFailure: Error {
+        let message: String
+    }
+}
+
+extension CartCommand {
     /// The wire cannot be trusted about where a command came from. Marking remote commands keeps the
     /// provenance table honest: a phone request is never credited to the camera.
     func markedAsPhoneRequest() -> CartCommand {
